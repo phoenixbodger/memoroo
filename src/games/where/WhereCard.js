@@ -52,10 +52,8 @@ export class WhereCard {
     
     if (this.isRevealed || this.isTarget) {
       this.element.innerHTML = this.data.value
-      this.element.style.fontSize = '2rem'
     } else {
       this.element.innerHTML = '❓'
-      this.element.style.fontSize = '2rem'
     }
     
     this.element.classList.toggle('target', this.isTarget)

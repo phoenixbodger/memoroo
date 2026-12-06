@@ -62,7 +62,7 @@ export class ChangedGame {
     html += '<div class="game-instructions" id="instructions"><strong>How to play:</strong> Memorize the grid, then spot what changed after the curtain drops!</div>'
     html += '<div class="changed-phase viewing" id="phase-indicator">Memorize the grid...</div>'
     html += '<div id="board-container"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1.5rem;"></div>'
+    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {

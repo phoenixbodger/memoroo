@@ -65,7 +65,7 @@ export class WhereGame {
     html += '<p>Where is this card?</p>'
     html += '</div>'
     html += '<div id="board-container"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1.5rem;"></div>'
+    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {

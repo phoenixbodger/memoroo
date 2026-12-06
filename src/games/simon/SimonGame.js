@@ -65,8 +65,8 @@ export class SimonGame {
     html += '<span class="level-value" id="sequence-display">&mdash;</span>'
     html += '<div class="progress-bar" id="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>'
     html += '</div>'
-    html += '<div id="board-container" style="margin: 1.5rem 0;"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1.5rem;"></div>'
+    html += '<div id="board-container"></div>'
+    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {

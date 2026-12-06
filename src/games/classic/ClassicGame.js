@@ -58,7 +58,7 @@ export class ClassicGame {
     html += '</header>'
     html += '<div class="game-instructions"><strong>How to play:</strong> Flip two cards at a time to find matching pairs. Match all pairs to win!</div>'
     html += '<div id="board-container"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1.5rem;"></div>'
+    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {
