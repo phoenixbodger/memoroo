@@ -1,0 +1,299 @@
+/**
+ * Where Is It? Game - Memorize grid, then locate specific card
+ */
+import { createPairs, shuffle } from '../../utils/shuffle.js'
+import { Timer, formatTime, CountdownTimer } from '../../utils/timer.js'
+import { audio } from '../../utils/audio.js'
+import { burstConfetti } from '../../utils/confetti.js'
+import { storage } from '../../utils/storage.js'
+import { Modal } from '../../shared/Modal.js'
+import { DifficultySelect } from '../../components/DifficultySelect.js'
+import { DIFFICULTIES, EMOJI_SETS } from './constants.js'
+import { WhereBoard } from './WhereBoard.js'
+
+export class WhereGame {
+  constructor(options = {}) {
+    this.container = options.container
+    this.onBack = options.onBack
+    this.onStats = options.onStats
+
+    this.difficulty = 'easy'
+    this.cards = []
+    this.targetIndex = -1
+    this.targetCard = null
+    this.phase = 'memorize'
+    this.correctAnswers = 0
+    this.totalQuestions = 0
+
+    this.memorizeTimer = null
+    this.questionTimer = null
+    this.mainTimer = new Timer()
+
+    this.board = new WhereBoard(this.handleCardClick.bind(this))
+    this.difficultySelect = new DifficultySelect({
+      difficulty: this.difficulty,
+      onChange: (d) => this.setDifficulty(d)
+    })
+
+    this.elements = {}
+  }
+
+  async init() {
+    this.render()
+    this.bindEvents()
+    this.newGame()
+  }
+
+  render() {
+    this.container.innerHTML = ''
+    this.container.className = 'game-view where-game'
+
+    let html = ''
+    html += '<header class="game-header">'
+    html += '<div class="game-stats">'
+    html += '<div class="stat-item"><span class="stat-value" id="score">0</span><span class="stat-label">Correct</span></div>'
+    html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">Time</span></div>'
+    html += '<div class="stat-item"><span class="stat-value" id="accuracy">100%</span><span class="stat-label">Accuracy</span></div>'
+    html += '</div>'
+    html += '<h1 class="game-title">Where Is It?</h1>'
+    html += '<div class="game-controls"><button class="btn btn-secondary" id="restart-btn" aria-label="Restart game">&#8635;</button></div>'
+    html += '</header>'
+    html += '<div class="game-instructions" id="instructions"><strong>How to play:</strong> Memorize the grid, then find the target card when it appears!</div>'
+    html += '<div class="where-phase memorize" id="phase-indicator">Memorize the cards...</div>'
+    html += '<div class="target-display" id="target-display" style="display: none;">'
+    html += '<div class="target-card" id="target-card"></div>'
+    html += '<p>Where is this card?</p>'
+    html += '</div>'
+    html += '<div id="board-container"></div>'
+    html += '<div class="difficulty-select-container" style="margin-top: 1.5rem;"></div>'
+    this.container.innerHTML = html
+
+    this.elements = {
+      score: this.container.querySelector('#score'),
+      timer: this.container.querySelector('#timer'),
+      accuracy: this.container.querySelector('#accuracy'),
+      restartBtn: this.container.querySelector('#restart-btn'),
+      phaseIndicator: this.container.querySelector('#phase-indicator'),
+      targetDisplay: this.container.querySelector('#target-display'),
+      targetCard: this.container.querySelector('#target-card'),
+      boardContainer: this.container.querySelector('#board-container'),
+      difficultyContainer: this.container.querySelector('.difficulty-select-container')
+    }
+
+    this.elements.difficultyContainer.appendChild(this.difficultySelect.render())
+    this.elements.boardContainer.appendChild(this.board.render(this.cards))
+  }
+
+  bindEvents() {
+    this.elements.restartBtn.addEventListener('click', () => this.newGame())
+    this.mainTimer.onTick = (elapsed) => {
+      this.elements.timer.textContent = formatTime(elapsed)
+    }
+  }
+
+  setDifficulty(difficulty) {
+    if (difficulty === this.difficulty) return
+    this.difficulty = difficulty
+    this.newGame()
+  }
+
+  newGame() {
+    this.phase = 'memorize'
+    this.correctAnswers = 0
+    this.totalQuestions = 0
+    this.targetIndex = -1
+    this.targetCard = null
+
+    this.elements.score.textContent = '0'
+    this.elements.timer.textContent = '00:00'
+    this.elements.accuracy.textContent = '100%'
+    this.elements.phaseIndicator.textContent = 'Memorize the cards...'
+    this.elements.phaseIndicator.className = 'where-phase memorize'
+    this.elements.targetDisplay.style.display = 'none'
+
+    const config = DIFFICULTIES[this.difficulty]
+    const totalCards = config.rows * config.cols
+    const pairsNeeded = Math.ceil(totalCards / 2)
+    const emojis = shuffle(EMOJI_SETS).slice(0, pairsNeeded)
+    this.cards = createPairs(emojis, 2).slice(0, totalCards)
+
+    this.board.destroy()
+    this.elements.boardContainer.appendChild(this.board.render(this.cards))
+    this.board.revealAll()
+
+    this.mainTimer.reset()
+    this.mainTimer.start()
+
+    this.memorizeTimer = new CountdownTimer(config.memorizeTime,
+      (remaining) => {
+        const seconds = Math.ceil(remaining / 1000)
+        this.elements.phaseIndicator.textContent = 'Memorize... ' + seconds + 's'
+      },
+      () => this.startQueryPhase()
+    )
+    this.memorizeTimer.start()
+  }
+
+  startQueryPhase() {
+    this.phase = 'query'
+    this.board.hideAll()
+    this.board.setAllDisabled(false)
+
+    this.targetIndex = Math.floor(Math.random() * this.cards.length)
+    this.targetCard = this.cards[this.targetIndex]
+
+    this.elements.targetCard.textContent = this.targetCard.value
+    this.elements.targetDisplay.style.display = 'block'
+    this.elements.phaseIndicator.textContent = 'Find the target card!'
+    this.elements.phaseIndicator.className = 'where-phase query'
+
+    const config = DIFFICULTIES[this.difficulty]
+    this.questionTimer = new CountdownTimer(config.timeLimit,
+      (remaining) => {
+        const seconds = Math.ceil(remaining / 1000)
+        this.elements.phaseIndicator.textContent = 'Find it! ' + seconds + 's'
+      },
+      () => this.handleTimeout()
+    )
+    this.questionTimer.start()
+  }
+
+  handleCardClick(index) {
+    if (this.phase !== 'query') return
+    if (this.questionTimer) this.questionTimer.stop()
+
+    this.totalQuestions++
+    const isCorrect = index === this.targetIndex
+    const card = this.board.getCard(index)
+
+    if (isCorrect) {
+      audio.play('match')
+      this.correctAnswers++
+      card.showCorrect()
+      this.elements.score.textContent = this.correctAnswers
+      this.updateAccuracy()
+      this.nextQuestion()
+    } else {
+      audio.play('error')
+      card.showIncorrect()
+      const targetCard = this.board.getCard(this.targetIndex)
+      targetCard.setSelected(true)
+      this.updateAccuracy()
+      setTimeout(() => {
+        targetCard.setSelected(false)
+        this.nextQuestion()
+      }, 1500)
+    }
+  }
+
+  handleTimeout() {
+    if (this.phase !== 'query') return
+    this.totalQuestions++
+    this.updateAccuracy()
+
+    const targetCard = this.board.getCard(this.targetIndex)
+    targetCard.setSelected(true)
+
+    setTimeout(() => {
+      targetCard.setSelected(false)
+      this.nextQuestion()
+    }, 2000)
+  }
+
+  nextQuestion() {
+    if (this.totalQuestions >= 10) {
+      this.gameComplete()
+      return
+    }
+    setTimeout(() => {
+      this.elements.targetDisplay.style.display = 'none'
+      this.startQueryPhase()
+    }, 1000)
+  }
+
+  updateAccuracy() {
+    const accuracy = this.totalQuestions > 0 ? (this.correctAnswers / this.totalQuestions) * 100 : 100
+    this.elements.accuracy.textContent = Math.round(accuracy) + '%'
+  }
+
+  gameComplete() {
+    this.phase = 'complete'
+    this.mainTimer.stop()
+    if (this.memorizeTimer) this.memorizeTimer.stop()
+    if (this.questionTimer) this.questionTimer.stop()
+
+    const elapsed = this.mainTimer.getTime()
+    const accuracy = this.totalQuestions > 0 ? this.correctAnswers / this.totalQuestions : 1
+
+    audio.play('win')
+    burstConfetti({ particleCount: 100 })
+
+    this.updateStats(elapsed, accuracy)
+
+    const isNewBestTime = this.isNewBestTime(elapsed)
+    const isNewBestAccuracy = this.isNewBestAccuracy(accuracy)
+
+    setTimeout(() => {
+      let content = '<div class="win-stats">'
+      content += '<div class="stat-row"><span>Correct:</span><strong>' + this.correctAnswers + '/10</strong></div>'
+      content += '<div class="stat-row"><span>Accuracy:</span><strong>' + Math.round(accuracy * 100) + '%</strong>'
+      content += isNewBestAccuracy ? '<span class="badge new-record">New Record!</span>' : ''
+      content += '</div>'
+      content += '<div class="stat-row"><span>Time:</span><strong>' + formatTime(elapsed, true) + '</strong>'
+      content += isNewBestTime ? '<span class="badge new-record">New Record!</span>' : ''
+      content += '</div>'
+      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + DIFFICULTIES[this.difficulty].label + '</strong></div>'
+      content += '</div>'
+
+      new Modal({
+        title: 'Complete!',
+        content: content,
+        actions: [
+          { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
+          { label: 'Back to Menu', handler: () => this.onBack() }
+        ]
+      }).open()
+    }, 500)
+  }
+
+  updateStats(elapsed, accuracy) {
+    const stats = storage.getStats('where')
+    const diffKey = this.difficulty
+
+    const updates = {
+      gamesPlayed: (stats.gamesPlayed || 0) + 1,
+      totalCorrect: (stats.totalCorrect || 0) + this.correctAnswers
+    }
+
+    if (!stats.bestTime || !stats.bestTime[diffKey] || elapsed < stats.bestTime[diffKey]) {
+      updates.bestTime = Object.assign({}, stats.bestTime, { [diffKey]: elapsed })
+    }
+
+    if (!stats.bestAccuracy || !stats.bestAccuracy[diffKey] || accuracy > stats.bestAccuracy[diffKey]) {
+      updates.bestAccuracy = Object.assign({}, stats.bestAccuracy, { [diffKey]: accuracy })
+    }
+
+    storage.updateStats('where', updates)
+  }
+
+  isNewBestTime(elapsed) {
+    const stats = storage.getStats('where')
+    const best = stats.bestTime ? stats.bestTime[this.difficulty] : undefined
+    return !best || elapsed < best
+  }
+
+  isNewBestAccuracy(accuracy) {
+    const stats = storage.getStats('where')
+    const best = stats.bestAccuracy ? stats.bestAccuracy[this.difficulty] : undefined
+    return !best || accuracy > best
+  }
+
+  destroy() {
+    this.mainTimer.stop()
+    if (this.memorizeTimer) this.memorizeTimer.stop()
+    if (this.questionTimer) this.questionTimer.stop()
+    this.board.destroy()
+    this.difficultySelect.destroy()
+    this.container.innerHTML = ''
+  }
+}
