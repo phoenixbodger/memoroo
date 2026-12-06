@@ -57,14 +57,14 @@ export class MatrixGame {
     html += '<h1 class="game-title">Memory Matrix</h1>'
     html += '<div class="game-controls"><button class="btn btn-secondary" id="restart-btn" aria-label="Restart game">&#8635;</button></div>'
     html += '</header>'
-    html += '<div class="game-instructions" id="instructions"><strong>How to play:</strong> Watch the pattern light up, then click the tiles in the same order. Grid grows each level!</div>'
+    html += '<div class="game-instructions" id="instructions"><strong>How to play:</strong> Watch which tiles light up, then click all of the highlighted tiles. Order doesn\'t matter. Grid grows each level!</div>'
     html += '<div class="level-indicator">'
     html += '<span class="level-label">Grid:</span>'
     html += '<span class="level-value" id="grid-size">3x3</span>'
     html += '<div class="progress-bar" id="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>'
     html += '</div>'
-    html += '<div id="board-container" style="margin: 1.5rem 0;"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1.5rem;"></div>'
+    html += '<div id="board-container"></div>'
+    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {
@@ -108,7 +108,7 @@ export class MatrixGame {
     this.elements.timer.textContent = '00:00'
     this.elements.gridSize.textContent = this.size + 'x' + this.size
     this.elements.progressBar.style.width = '0%'
-    this.elements.instructions.innerHTML = '<strong>How to play:</strong> Watch the pattern light up, then click the tiles in the same order. Grid grows each level!'
+    this.elements.instructions.innerHTML = '<strong>How to play:</strong> Watch which tiles light up, then click all of the highlighted tiles. Order doesn\'t matter. Grid grows each level!'
 
     this.mainTimer.reset()
     this.mainTimer.start()
@@ -155,12 +155,15 @@ export class MatrixGame {
   handleTileClick(index) {
     if (this.phase !== 'input') return
 
+    // Ignore tiles that have already been selected this round
+    if (this.playerPattern.includes(index)) return
+
     this.playerPattern.push(index)
     const tile = this.board.getTile(index)
-    tile.setState('selected')
 
-    const currentStep = this.playerPattern.length - 1
-    const isCorrect = this.playerPattern[currentStep] === this.pattern[currentStep]
+    // All highlighted tiles light up at once, so order doesn't matter.
+    // Any tile that was part of the pattern is a correct choice.
+    const isCorrect = this.pattern.includes(index)
 
     this.totalTiles++
     if (isCorrect) {
@@ -171,15 +174,17 @@ export class MatrixGame {
       tile.setState('incorrect')
       audio.play('error')
 
-      const correctIndex = this.pattern[currentStep]
-      const correctTile = this.board.getTile(correctIndex)
-      correctTile.setState('correct')
+      // Reveal any tiles the player missed
+      this.pattern.forEach((patternIndex) => {
+        const patternTile = this.board.getTile(patternIndex)
+        if (patternTile.state !== 'correct') patternTile.setState('correct')
+      })
 
       setTimeout(() => this.gameOver(), 1500)
       return
     }
 
-    const progress = ((currentStep + 1) / this.pattern.length) * 100
+    const progress = (this.playerPattern.length / this.pattern.length) * 100
     this.elements.progressBar.style.width = progress + '%'
 
     if (this.playerPattern.length === this.pattern.length) {
