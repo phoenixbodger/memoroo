@@ -147,6 +147,15 @@ a { color: var(--info); text-decoration: none; } a:hover { text-decoration: unde
 .option-label { font-weight: 600; font-size: 0.9375rem; }
 .option-desc { font-size: 0.75rem; color: var(--text-muted); }
 
+/* Custom level size panel (Classic game) */
+.custom-size-panel { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; margin-top: 0.75rem; padding: 1rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.custom-size-panel[hidden] { display: none; }
+.custom-size-field { display: flex; flex-direction: column; gap: 0.375rem; }
+.custom-size-label { font-weight: 600; font-size: 0.875rem; color: var(--text-secondary); }
+.custom-size-input { width: 6.5rem; }
+.custom-size-apply { align-self: flex-end; }
+.custom-size-hint { flex-basis: 100%; margin: 0; font-size: 0.8125rem; color: var(--error); min-height: 1.2em; }
+
 /* ==========================================================================
    Modal
    ========================================================================== */
@@ -209,6 +218,7 @@ a { color: var(--info); text-decoration: none; } a:hover { text-decoration: unde
 .game-view > .where-phase,
 .game-view > .changed-phase,
 .game-view > .target-display,
+.game-view > .custom-size-panel,
 .game-view > .difficulty-select-container { flex-shrink: 0; }
 
 .game-tile { aspect-ratio: 1; border-radius: var(--radius-md); border: 2px solid var(--border-color); background: var(--bg-card); display: flex; align-items: center; justify-content: center; font-size: 2rem; font-size: calc(min(100cqw, 100cqh) / var(--cols, 4) * 0.6); line-height: 1; cursor: pointer; transition: all var(--transition-fast); user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -476,6 +486,29 @@ a { color: var(--info); text-decoration: none; } a:hover { text-decoration: unde
 .changed-phase.viewing { color: var(--color-changed); }
 .changed-phase.curtain { color: var(--text-muted); }
 .changed-phase.finding { color: var(--info); }
+
+/* ==========================================================================
+   Header Home Button
+   ========================================================================== */
+.home-btn { flex-shrink: 0; }
+
+/* ==========================================================================
+   Game Setup Screen
+   ========================================================================== */
+.game-setup { gap: 1.25rem; max-width: 720px; width: 100%; margin: 0 auto; }
+.game-setup-header { display: flex; align-items: center; gap: 1rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.25rem; box-shadow: var(--shadow-sm); }
+.game-setup-icon { width: 56px; height: 56px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 1.75rem; flex-shrink: 0; }
+.game-setup-heading { min-width: 0; }
+.game-setup-heading .game-title { margin: 0 0 0.25rem; }
+.game-setup-desc { margin: 0; color: var(--text-secondary); font-size: 0.9375rem; }
+.setup-section { display: flex; flex-direction: column; gap: 0.75rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.25rem; box-shadow: var(--shadow-sm); }
+.setup-section .custom-size-panel { margin-top: 0; }
+.custom-timer-panel { display: flex; flex-direction: column; gap: 0.375rem; }
+.custom-timer-panel[hidden] { display: none; }
+.custom-timer-panel .custom-size-input { width: 7rem; }
+.setup-hint { margin: 0; font-size: 0.8125rem; color: var(--error); min-height: 1.2em; }
+.setup-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.setup-actions .setup-start { flex: 1; min-width: 180px; }
 
 /* ==========================================================================
    Loading Spinner

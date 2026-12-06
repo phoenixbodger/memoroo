@@ -4,9 +4,10 @@
 import { storage } from '../utils/index.js'
 
 export class Header {
-  constructor(onGameChange, onStatsClick) {
+  constructor(onGameChange, onStatsClick, onHome) {
     this.onGameChange = onGameChange
     this.onStatsClick = onStatsClick
+    this.onHome = onHome || (() => {})
     this.element = null
     this.games = [
       { id: 'classic', name: 'Classic', icon: '🃏', desc: 'Match pairs' },
@@ -23,6 +24,13 @@ export class Header {
     this.element.className = 'app-header'
     this.element.innerHTML = `
       <div class="header-left">
+        <button class="icon-btn home-btn" aria-label="Home" title="Home">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"/>
+            <path d="M5 9.5V21h14V9.5"/>
+            <path d="M9.5 21v-6h5v6"/>
+          </svg>
+        </button>
         <h1 class="app-title">Memoroo</h1>
         <nav class="game-tabs" role="tablist" aria-label="Game modes">
           ${this.games.map(g => `
@@ -79,6 +87,11 @@ export class Header {
           btn.click()
         }
       })
+    })
+
+    // Home button
+    this.element.querySelector('.home-btn').addEventListener('click', () => {
+      this.onHome()
     })
 
     // Stats button

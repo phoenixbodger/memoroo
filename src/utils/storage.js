@@ -8,7 +8,8 @@ const DEFAULT_STATE = {
   settings: {
     soundEnabled: true,
     reducedMotion: false,
-    autoAdvance: true
+    autoAdvance: true,
+    gameSetup: {}
   },
   stats: {
     classic: { bestTime: {}, bestMoves: {}, gamesPlayed: 0, totalWins: 0 },
@@ -73,6 +74,18 @@ export const storage = {
   updateSettings(partial) {
     const state = read()
     state.settings = { ...state.settings, ...partial }
+    write(state)
+  },
+
+  // Per-game setup (difficulty + timer) chosen on the setup screen.
+  getGameSetup(game) {
+    return read().settings.gameSetup?.[game] || {}
+  },
+
+  setGameSetup(game, partial) {
+    const state = read()
+    state.settings.gameSetup = { ...(state.settings.gameSetup || {}) }
+    state.settings.gameSetup[game] = { ...(state.settings.gameSetup[game] || {}), ...partial }
     write(state)
   },
 

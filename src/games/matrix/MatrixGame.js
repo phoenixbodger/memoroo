@@ -2,11 +2,10 @@
  * Memory Matrix (Grid Recall) Game
  */
 import { shuffle } from '../../utils/shuffle.js'
-import { Timer, formatTime, CountdownTimer } from '../../utils/timer.js'
+import { formatTime, GameTimeControl, getTimerDurationMs, CountdownTimer } from '../../utils/timer.js'
 import { audio } from '../../utils/audio.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
-import { DifficultySelect } from '../../components/DifficultySelect.js'
 import { DIFFICULTIES } from './constants.js'
 import { MatrixBoard } from './MatrixBoard.js'
 
@@ -14,9 +13,11 @@ export class MatrixGame {
   constructor(options = {}) {
     this.container = options.container
     this.onBack = options.onBack
+    this.onChangeSettings = options.onChangeSettings || (() => {})
     this.onStats = options.onStats
 
-    this.difficulty = 'easy'
+    this.settings = options.settings || { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
+    this.difficulty = this.settings.difficulty
     this.size = 3
     this.pattern = []
     this.playerPattern = []
@@ -24,15 +25,12 @@ export class MatrixGame {
     this.phase = 'showing'
     this.correctTiles = 0
     this.totalTiles = 0
+    this.timedOut = false
 
     this.showTimer = null
-    this.mainTimer = new Timer()
+    this.mainTimer = new GameTimeControl({ limitMs: getTimerDurationMs(this.settings.timer) })
 
     this.board = new MatrixBoard(this.handleTileClick.bind(this))
-    this.difficultySelect = new DifficultySelect({
-      difficulty: this.difficulty,
-      onChange: (d) => this.setDifficulty(d)
-    })
 
     this.elements = {}
   }
@@ -52,10 +50,13 @@ export class MatrixGame {
     html += '<div class="game-stats">'
     html += '<div class="stat-item"><span class="stat-value" id="level">1</span><span class="stat-label">Level</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="accuracy">100%</span><span class="stat-label">Accuracy</span></div>'
-    html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">Time</span></div>'
+    html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">' + (this.mainTimer.isTimed() ? 'Time Left' : 'Time') + '</span></div>'
     html += '</div>'
     html += '<h1 class="game-title">Memory Matrix</h1>'
-    html += '<div class="game-controls"><button class="btn btn-secondary" id="restart-btn" aria-label="Restart game">&#8635;</button></div>'
+    html += '<div class="game-controls">'
+    html += '<button class="btn btn-secondary" id="settings-btn" aria-label="Change settings" title="Change settings">&#9881;</button>'
+    html += '<button class="btn btn-secondary" id="restart-btn" aria-label="Restart game" title="Restart">&#8635;</button>'
+    html += '</div>'
     html += '</header>'
     html += '<div class="game-instructions" id="instructions"><strong>How to play:</strong> Watch which tiles light up, then click all of the highlighted tiles. Order doesn\'t matter. Grid grows each level!</div>'
     html += '<div class="level-indicator">'
@@ -64,36 +65,30 @@ export class MatrixGame {
     html += '<div class="progress-bar" id="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>'
     html += '</div>'
     html += '<div id="board-container"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {
       level: this.container.querySelector('#level'),
       accuracy: this.container.querySelector('#accuracy'),
       timer: this.container.querySelector('#timer'),
+      settingsBtn: this.container.querySelector('#settings-btn'),
       restartBtn: this.container.querySelector('#restart-btn'),
       instructions: this.container.querySelector('#instructions'),
       gridSize: this.container.querySelector('#grid-size'),
       progressBar: this.container.querySelector('#progress-bar .progress-fill'),
-      boardContainer: this.container.querySelector('#board-container'),
-      difficultyContainer: this.container.querySelector('.difficulty-select-container')
+      boardContainer: this.container.querySelector('#board-container')
     }
 
-    this.elements.difficultyContainer.appendChild(this.difficultySelect.render())
     this.elements.boardContainer.appendChild(this.board.render(this.size))
   }
 
   bindEvents() {
     this.elements.restartBtn.addEventListener('click', () => this.newGame())
-    this.mainTimer.onTick = (elapsed) => {
-      this.elements.timer.textContent = formatTime(elapsed)
+    this.elements.settingsBtn.addEventListener('click', () => this.onChangeSettings())
+    this.mainTimer.onTick = (displayMs, elapsedMs, isTimed) => {
+      this.elements.timer.textContent = formatTime(displayMs)
     }
-  }
-
-  setDifficulty(difficulty) {
-    if (difficulty === this.difficulty) return
-    this.difficulty = difficulty
-    this.newGame()
+    this.mainTimer.onExpire = () => this.handleTimeUp()
   }
 
   newGame() {
@@ -101,11 +96,12 @@ export class MatrixGame {
     this.correctTiles = 0
     this.totalTiles = 0
     this.phase = 'showing'
+    this.timedOut = false
     this.size = DIFFICULTIES[this.difficulty].startSize
 
     this.elements.level.textContent = '1'
     this.elements.accuracy.textContent = '100%'
-    this.elements.timer.textContent = '00:00'
+    this.elements.timer.textContent = this.mainTimer.isTimed() ? formatTime(this.mainTimer.limitMs) : '00:00'
     this.elements.gridSize.textContent = this.size + 'x' + this.size
     this.elements.progressBar.style.width = '0%'
     this.elements.instructions.innerHTML = '<strong>How to play:</strong> Watch which tiles light up, then click all of the highlighted tiles. Order doesn\'t matter. Grid grows each level!'
@@ -234,14 +230,21 @@ export class MatrixGame {
       content += '</div>'
 
       new Modal({
-        title: 'Game Over',
+        title: this.timedOut ? 'Time\'s Up!' : 'Game Over',
         content: content,
         actions: [
           { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
+          { label: 'Change Settings', handler: () => this.onChangeSettings() },
           { label: 'Back to Menu', handler: () => this.onBack() }
         ]
       }).open()
     }, 500)
+  }
+
+  handleTimeUp() {
+    if (this.phase === 'complete') return
+    this.timedOut = true
+    this.gameOver()
   }
 
   updateStats() {
@@ -265,7 +268,6 @@ export class MatrixGame {
     this.mainTimer.stop()
     if (this.showTimer) this.showTimer.stop()
     this.board.destroy()
-    this.difficultySelect.destroy()
     this.container.innerHTML = ''
   }
 }

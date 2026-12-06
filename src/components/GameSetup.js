@@ -1,0 +1,249 @@
+/**
+ * Shared game setup screen.
+ *
+ * Shown when a game is selected (route `#<gameId>`) before the game itself
+ * (route `#<gameId>?play`). Lets the player pick a difficulty level and an
+ * overall timer (none / 1 minute / 5 minutes / custom) and then start.
+ */
+import { DifficultySelect } from './DifficultySelect.js'
+import { GAME_SETUP, TIMER_OPTIONS, normalizeSetup } from '../games/setupConfig.js'
+
+export class GameSetup {
+  constructor(options = {}) {
+    this.gameId = options.gameId
+    this.config = options.config || GAME_SETUP[this.gameId]
+    this.supportsTimer = this.config.supportsTimer !== false
+    this.onStart = options.onStart || (() => {})
+    this.onHome = options.onHome || (() => {})
+
+    const initial = normalizeSetup(this.gameId, options.initial || {})
+    this.difficulty = initial.difficulty
+    this.customRows = initial.customRows
+    this.customCols = initial.customCols
+    this.timerType = initial.timer.type
+    this.timerMinutes = initial.timer.minutes || 5
+
+    this.difficultySelect = new DifficultySelect({
+      difficulty: this.difficulty,
+      difficulties: this.config.difficulties,
+      onChange: (d) => this.setDifficulty(d)
+    })
+
+    this.element = null
+  }
+
+  render() {
+    this.element = document.createElement('div')
+    this.element.className = 'game-view game-setup'
+    this.element.innerHTML = `
+      <header class="game-setup-header">
+        <div class="game-setup-icon" style="background: ${this.config.color}">${this.config.icon}</div>
+        <div class="game-setup-heading">
+          <h1 class="game-title">${this.config.name}</h1>
+          <p class="game-setup-desc">${this.config.description}</p>
+        </div>
+      </header>
+
+      <section class="setup-section">
+        <div class="difficulty-select-container"></div>
+        ${this.config.supportsCustomSize ? this.getCustomSizeHTML() : ''}
+      </section>
+
+      ${this.supportsTimer ? this.getTimerHTML() : ''}
+
+      <div class="setup-actions">
+        <button class="btn btn-primary setup-start" id="setup-start">Start Game</button>
+        <button class="btn btn-secondary setup-home" id="setup-home" aria-label="Back to home">Home</button>
+      </div>
+    `
+
+    this.elements = {
+      difficultyContainer: this.element.querySelector('.difficulty-select-container'),
+      customPanel: this.element.querySelector('.custom-size-panel'),
+      customRows: this.element.querySelector('#custom-rows'),
+      customCols: this.element.querySelector('#custom-cols'),
+      customTimerPanel: this.element.querySelector('.custom-timer-panel'),
+      customTimerMinutes: this.element.querySelector('#custom-timer-minutes'),
+      hint: this.element.querySelector('#setup-hint'),
+      startBtn: this.element.querySelector('#setup-start'),
+      homeBtn: this.element.querySelector('#setup-home')
+    }
+
+    this.elements.difficultyContainer.appendChild(this.difficultySelect.render())
+    this.updateCustomSizePanel()
+    this.updateTimerPanel()
+    this.bindEvents()
+    return this.element
+  }
+
+  getCustomSizeHTML() {
+    const cs = this.config.customSize
+    return `
+      <div class="custom-size-panel" hidden>
+        <div class="custom-size-field">
+          <label class="custom-size-label" for="custom-rows">Rows</label>
+          <input class="form-input custom-size-input" type="number" id="custom-rows" name="custom-rows" min="${cs.min}" max="${cs.max}" step="1" inputmode="numeric" value="${this.customRows}">
+        </div>
+        <div class="custom-size-field">
+          <label class="custom-size-label" for="custom-cols">Columns</label>
+          <input class="form-input custom-size-input" type="number" id="custom-cols" name="custom-cols" min="${cs.min}" max="${cs.max}" step="1" inputmode="numeric" value="${this.customCols}">
+        </div>
+      </div>
+    `
+  }
+
+  getTimerHTML() {
+    return `
+      <section class="setup-section">
+        <label class="difficulty-label">Timer</label>
+        <div class="difficulty-options" role="radiogroup" aria-label="Select timer">
+          ${TIMER_OPTIONS.map(t => `
+            <label class="difficulty-option${t.id === this.timerType ? ' selected' : ''}" data-timer="${t.id}">
+              <input type="radio" name="timer" value="${t.id}" ${t.id === this.timerType ? 'checked' : ''} aria-label="${t.label}: ${t.description}">
+              <div class="option-content">
+                <span class="option-icon">${t.icon}</span>
+                <div class="option-text">
+                  <span class="option-label">${t.label}</span>
+                  <span class="option-desc">${t.description}</span>
+                </div>
+              </div>
+            </label>
+          `).join('')}
+        </div>
+        <div class="custom-timer-panel" hidden>
+          <label class="custom-size-label" for="custom-timer-minutes">Minutes</label>
+          <input class="form-input custom-size-input" type="number" id="custom-timer-minutes" name="custom-timer-minutes" min="1" max="120" step="1" inputmode="numeric" value="${this.timerMinutes}">
+        </div>
+        <p class="setup-hint" id="setup-hint" role="status" aria-live="polite"></p>
+      </section>
+    `
+  }
+
+  bindEvents() {
+    this.elements.startBtn.addEventListener('click', () => this.start())
+    this.elements.homeBtn.addEventListener('click', () => this.onHome())
+
+    // Timer radio options (clicking the label should also select it)
+    this.element.querySelectorAll('.difficulty-option[data-timer] input').forEach(input => {
+      input.addEventListener('change', (e) => this.setTimer(e.target.value))
+    })
+    this.element.querySelectorAll('.difficulty-option[data-timer]').forEach(option => {
+      option.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT') {
+          const input = option.querySelector('input')
+          if (input) input.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+      })
+    })
+
+    if (this.elements.customTimerMinutes) {
+      this.elements.customTimerMinutes.addEventListener('input', (e) => {
+        this.timerMinutes = parseInt(e.target.value, 10) || 0
+      })
+    }
+
+    if (this.elements.customPanel) {
+      this.elements.customPanel.addEventListener('submit', (e) => e.preventDefault())
+    }
+  }
+
+  setDifficulty(difficulty) {
+    this.difficulty = difficulty
+    this.updateCustomSizePanel()
+  }
+
+  setTimer(type) {
+    this.timerType = type
+    this.element.querySelectorAll('.difficulty-option[data-timer]').forEach(opt => {
+      const isSelected = opt.dataset.timer === type
+      opt.classList.toggle('selected', isSelected)
+      opt.querySelector('input').checked = isSelected
+    })
+    this.updateTimerPanel()
+  }
+
+  updateCustomSizePanel() {
+    if (!this.elements.customPanel) return
+    const isCustom = this.difficulty === 'custom'
+    this.elements.customPanel.hidden = !isCustom
+    if (isCustom) {
+      this.elements.customRows.value = this.customRows
+      this.elements.customCols.value = this.customCols
+    }
+  }
+
+  updateTimerPanel() {
+    if (!this.supportsTimer || !this.elements.customTimerPanel) return
+    const isCustom = this.timerType === 'custom'
+    this.elements.customTimerPanel.hidden = !isCustom
+    if (isCustom && this.elements.customTimerMinutes) {
+      this.elements.customTimerMinutes.value = this.timerMinutes || 5
+    }
+  }
+
+  // Validate custom board size; returns { rows, cols } or null (with a hint shown).
+  readCustomSize() {
+    const cs = this.config.customSize
+    const rows = parseInt(this.elements.customRows.value, 10)
+    const cols = parseInt(this.elements.customCols.value, 10)
+
+    if (!Number.isInteger(rows) || !Number.isInteger(cols)) {
+      this.showHint('Enter whole numbers for rows and columns.')
+      return null
+    }
+    if (rows < cs.min || rows > cs.max || cols < cs.min || cols > cs.max) {
+      this.showHint(`Rows and columns must be between ${cs.min} and ${cs.max}.`)
+      return null
+    }
+    const total = rows * cols
+    if (total % 2 !== 0) {
+      this.showHint(`Rows × columns must be even (you entered ${rows}×${cols} = ${total}). Try e.g. ${rows}×${cols + 1}.`)
+      return null
+    }
+    if (total / 2 > cs.maxPairs) {
+      this.showHint(`Too many cards — max ${cs.maxPairs * 2} (${cs.maxPairs} pairs).`)
+      return null
+    }
+    return { rows, cols }
+  }
+
+  readCustomTimer() {
+    const minutes = parseInt(this.elements.customTimerMinutes.value, 10)
+    if (!Number.isInteger(minutes) || minutes < 1) {
+      this.showHint('Enter a timer of at least 1 minute.')
+      return null
+    }
+    return minutes
+  }
+
+  showHint(message) {
+    if (this.elements.hint) this.elements.hint.textContent = message
+  }
+
+  start() {
+    this.showHint('')
+    const settings = { difficulty: this.difficulty, timer: { type: this.timerType, minutes: 0 } }
+
+    if (this.config.supportsCustomSize && this.difficulty === 'custom') {
+      const size = this.readCustomSize()
+      if (!size) return
+      settings.customRows = size.rows
+      settings.customCols = size.cols
+    }
+
+    if (this.timerType === 'custom') {
+      const minutes = this.readCustomTimer()
+      if (minutes === null) return
+      settings.timer.minutes = minutes
+    }
+
+    this.onStart(settings)
+  }
+
+  destroy() {
+    this.difficultySelect.destroy()
+    this.element?.remove()
+    this.element = null
+  }
+}
+

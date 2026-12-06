@@ -9,6 +9,8 @@ import { StatsDashboard } from './shared/StatsDashboard.js'
 import { toast } from './shared/Toast.js'
 import { storage } from './utils/index.js'
 import { audio } from './utils/audio.js'
+import { GameSetup } from './components/GameSetup.js'
+import { GAME_SETUP, normalizeSetup } from './games/setupConfig.js'
 
 const gameViews = {
   classic: () => import('./games/classic/ClassicGame.js').then(m => m.ClassicGame),
@@ -23,6 +25,7 @@ class App {
     this.header = null
     this.statsDashboard = null
     this.currentGameView = null
+    this.currentSetup = null
     this.currentGameId = 'classic'
     this.init()
   }
@@ -32,7 +35,8 @@ class App {
     this.initAudio()
     this.header = new Header(
       (gameId) => this.switchGame(gameId),
-      () => this.showStats()
+      () => this.showStats(),
+      () => router.go('')
     )
     this.statsDashboard = new StatsDashboard(() => {})
     this.renderShell()
@@ -84,11 +88,13 @@ class App {
 
   setupRouter() {
     router.add('', () => this.showGameSelector())
-    router.add('classic', () => this.loadGame('classic'))
-    router.add('simon', () => this.loadGame('simon'))
-    router.add('where', () => this.loadGame('where'))
-    router.add('matrix', () => this.loadGame('matrix'))
-    router.add('changed', () => this.loadGame('changed'))
+    // `#<gameId>` shows the setup screen; `#<gameId>?play` starts the game.
+    Object.keys(gameViews).forEach((gameId) => {
+      router.add(gameId, (param) => {
+        if (param === 'play') this.loadGame(gameId)
+        else this.showSetup(gameId)
+      })
+    })
     router.add('stats', () => this.showStats())
     router.add('*', () => this.showGameSelector())
   }
@@ -97,6 +103,7 @@ class App {
     this.cleanupCurrentGame()
     this.header.setActiveGame('classic')
     this.currentGameId = 'classic'
+    this.mainContent.className = 'main-content'
     this.mainContent.innerHTML = this.getSelectorHTML()
     this.mainContent.querySelectorAll('.game-card').forEach(card => {
       card.addEventListener('click', () => {
@@ -152,17 +159,42 @@ class App {
     return container
   }
 
+  showSetup(gameId) {
+    this.cleanupCurrentGame()
+    this.header.setActiveGame(gameId)
+    this.currentGameId = gameId
+    const config = GAME_SETUP[gameId]
+    const saved = storage.getGameSetup(gameId)
+    this.mainContent.className = 'main-content'
+    this.mainContent.innerHTML = ''
+    this.currentSetup = new GameSetup({
+      gameId,
+      config,
+      initial: saved,
+      onStart: (settings) => {
+        storage.setGameSetup(gameId, settings)
+        router.go(gameId + '?play')
+      },
+      onHome: () => router.go('')
+    })
+    this.mainContent.appendChild(this.currentSetup.render())
+  }
+
   async loadGame(gameId) {
     this.cleanupCurrentGame()
     this.header.setActiveGame(gameId)
     this.currentGameId = gameId
+    const settings = normalizeSetup(gameId, storage.getGameSetup(gameId))
     try {
+      this.mainContent.className = 'main-content'
       this.mainContent.innerHTML = ''
       this.mainContent.appendChild(this.createLoadingElement(gameId))
       const GameClass = await gameViews[gameId]()
       this.currentGameView = new GameClass({
         container: this.mainContent,
+        settings,
         onBack: () => router.go(''),
+        onChangeSettings: () => router.go(gameId),
         onStats: () => this.showStats()
       })
       await this.currentGameView.init()
@@ -187,6 +219,10 @@ class App {
       this.currentGameView.destroy()
     }
     this.currentGameView = null
+    if (this.currentSetup && typeof this.currentSetup.destroy === 'function') {
+      this.currentSetup.destroy()
+    }
+    this.currentSetup = null
   }
 }
 

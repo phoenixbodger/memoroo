@@ -130,6 +130,14 @@ export class StatsDashboard {
           <span class="stat-label">Best Moves (Hard)</span>
           <span class="stat-value">${bestMoves.hard || '—'}</span>
         </div>
+        <div class="stat-card">
+          <span class="stat-label">Best Time (Custom)</span>
+          <span class="stat-value">${bestTimes.custom ? this.formatTime(bestTimes.custom) : '—'}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Best Moves (Custom)</span>
+          <span class="stat-value">${bestMoves.custom || '—'}</span>
+        </div>
       </div>
     `
   }

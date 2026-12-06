@@ -15,6 +15,9 @@ A collection of **5 classic memory games** built with **vanilla JavaScript (ES m
 ## Features
 
 - **5 distinct games** with a shared header and game selector
+- **Per-game setup screen** to pick a **difficulty level** and an overall **timer**
+  (none / 1 minute / 5 minutes / custom) before you start
+- **Home button** in the header returns you to the game selector from any screen
 - **Light / Dark / System** theme toggle, persisted in `localStorage`
 - **Per-game statistics dashboard** (best times, scores, accuracy, win rate)
 - **Keyboard accessible** (Tab / Enter / Space to activate, Escape to close modals, focus trap)
@@ -59,8 +62,14 @@ npm run preview
 ## How to Play
 
 Use the **game tabs** in the header to switch games, or the **Choose a Game** cards on
-the landing page. Each game shows an on-screen **"How to play"** instruction and a
-difficulty selector.
+the landing page. Selecting a game opens a **setup screen** where you choose a
+**difficulty level** and a **timer** before you start. Each game then shows an on-screen
+**"How to play"** instruction and a **gear (Change Settings)** button to return to the
+setup screen. A **home button** in the header sends you back to the game selector from any
+screen.
+
+The route is `#<gameId>` for the setup screen and `#<gameId>?play` while the game is
+running, so your browser's Back button works between them.
 
 ### Difficulty Settings (from `constants.js`)
 
@@ -71,6 +80,11 @@ difficulty selector.
 | Easy | 4×4 | 8 |
 | Medium | 6×6 | 18 |
 | Hard | 8×8 | 32 |
+| Custom | 2×2 → 12×12 | (rows × columns) / 2 |
+
+For **Custom**, enter the number of rows and columns (2–12 each). Rows × columns must be even
+(so every card has a pair) and may not exceed 160 cards (80 pairs). Invalid sizes show an
+inline hint instead of starting a game.
 
 **Simon Says**
 
@@ -106,10 +120,31 @@ Speed increases each level (`speedIncrement` 50 / 40 / 30 ms) down to the minimu
 | Medium | 4×4 | 4.0 s | 1 | 25 s |
 | Hard | 4×4 | 3.0 s | 2 | 20 s |
 
+### Timer
+
+Most games' setup screens offer an overall **timer** (Simon Says has no timer, since its
+challenge is the growing sequence rather than the clock):
+
+| Option | Behaviour |
+|--------|-----------|
+| None | No time limit — the clock counts up (default) |
+| 1 minute | Counts down from 60 s |
+| 5 minutes | Counts down from 300 s |
+| Custom | Counts down from the number of minutes you enter (1–120) |
+
+When the timer reaches zero the game ends with a **"Time's Up!"** result. For **Where Is
+It?** and **What Changed?** — which also have their own per-question find timers — the
+overall timer acts as a total cap on the whole game. **Simon Says** does not offer a timer.
+
+Your chosen difficulty and timer are remembered per game (`settings.gameSetup`), so the
+setup screen is pre-filled the next time you open that game.
+
 ### Controls
 
 - **Mouse / touch:** click or tap cards, tiles, and pads
 - **Keyboard:** `Tab` to move focus, `Enter` / `Space` to activate, `Escape` to close modals
+- **Home button** (house icon, far left of the header) returns to the game selector from any screen
+- **Change Settings button** (gear icon, in each game) returns to that game's setup screen
 - **Theme toggle** (sun/moon icon) cycles through Light → Dark → System
 - **Stats button** (bar-chart icon) opens the statistics dashboard
 
@@ -157,6 +192,7 @@ memoroo/
     ├── components/               # Reusable UI
     │   ├── Button.js
     │   ├── DifficultySelect.js
+    │   ├── GameSetup.js          # Setup screen (difficulty + timer) shown before a game
     │   ├── StatCard.js
     │   └── index.js
     ├── shared/                   # Shared app chrome
@@ -168,12 +204,13 @@ memoroo/
     ├── utils/                    # Cross-cutting helpers
     │   ├── storage.js            # Namespaced localStorage wrapper
     │   ├── shuffle.js            # Shuffle + pair creation
-    │   ├── timer.js              # Timer + time formatting
+    │   ├── timer.js              # Game timer (count up/down) + time formatting
     │   ├── audio.js              # Web Audio synthesizer
     │   ├── confetti.js           # Canvas confetti
     │   ├── easing.js             # Animation easing functions
     │   └── index.js
     └── games/
+        ├── setupConfig.js        # Per-game setup metadata + timer options
         ├── classic/              # ClassicGame, ClassicBoard, ClassicCard, constants
         ├── simon/                # SimonGame, SimonBoard, SimonPad, constants
         ├── where/                # WhereGame, WhereBoard, WhereCard, constants

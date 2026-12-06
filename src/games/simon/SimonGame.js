@@ -1,11 +1,10 @@
 /**
  * Simon Says / Sequence Memory Game
  */
-import { Timer, formatTime } from '../../utils/timer.js'
+import { formatTime, GameTimeControl, getTimerDurationMs } from '../../utils/timer.js'
 import { audio } from '../../utils/audio.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
-import { DifficultySelect } from '../../components/DifficultySelect.js'
 import { DIFFICULTIES } from './constants.js'
 import { SimonBoard } from './SimonBoard.js'
 
@@ -13,9 +12,11 @@ export class SimonGame {
   constructor(options = {}) {
     this.container = options.container
     this.onBack = options.onBack
+    this.onChangeSettings = options.onChangeSettings || (() => {})
     this.onStats = options.onStats
 
-    this.difficulty = 'easy'
+    this.settings = options.settings || { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
+    this.difficulty = this.settings.difficulty
     this.sequence = []
     this.playerSequence = []
     this.level = 0
@@ -23,18 +24,10 @@ export class SimonGame {
     this.gamePhase = 'idle'
     this.canInput = false
     this.currentSpeed = 800
+    this.timedOut = false
 
-    this.timer = new Timer()
+    this.timer = new GameTimeControl({ limitMs: getTimerDurationMs(this.settings.timer) })
     this.board = new SimonBoard(this.handlePadClick.bind(this))
-    this.difficultySelect = new DifficultySelect({
-      difficulty: this.difficulty,
-      difficulties: [
-        { id: 'easy', label: 'Easy', description: 'Slower, shorter sequences', icon: '\u{1F7E2}' },
-        { id: 'medium', label: 'Medium', description: 'Normal speed', icon: '\u{1F7E1}' },
-        { id: 'hard', label: 'Hard', description: 'Faster, longer sequences', icon: '\u{1F534}' }
-      ],
-      onChange: (d) => this.setDifficulty(d)
-    })
 
     this.elements = {}
   }
@@ -54,10 +47,13 @@ export class SimonGame {
     html += '<div class="game-stats">'
     html += '<div class="stat-item"><span class="stat-value" id="level">1</span><span class="stat-label">Level</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="score">0</span><span class="stat-label">Score</span></div>'
-    html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">Time</span></div>'
+    html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">' + (this.timer.isTimed() ? 'Time Left' : 'Time') + '</span></div>'
     html += '</div>'
     html += '<h1 class="game-title">Simon Says</h1>'
-    html += '<div class="game-controls"><button class="btn btn-secondary" id="restart-btn" aria-label="Restart game">&#8635;</button></div>'
+    html += '<div class="game-controls">'
+    html += '<button class="btn btn-secondary" id="settings-btn" aria-label="Change settings" title="Change settings">&#9881;</button>'
+    html += '<button class="btn btn-secondary" id="restart-btn" aria-label="Restart game" title="Restart">&#8635;</button>'
+    html += '</div>'
     html += '</header>'
     html += '<div class="game-instructions" id="instructions"><strong>How to play:</strong> Watch the sequence, then repeat it by clicking the pads. Each level adds one more step!</div>'
     html += '<div class="level-indicator">'
@@ -66,36 +62,30 @@ export class SimonGame {
     html += '<div class="progress-bar" id="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>'
     html += '</div>'
     html += '<div id="board-container"></div>'
-    html += '<div class="difficulty-select-container" style="margin-top: 1rem;"></div>'
     this.container.innerHTML = html
 
     this.elements = {
       level: this.container.querySelector('#level'),
       score: this.container.querySelector('#score'),
       timer: this.container.querySelector('#timer'),
+      settingsBtn: this.container.querySelector('#settings-btn'),
       restartBtn: this.container.querySelector('#restart-btn'),
       instructions: this.container.querySelector('#instructions'),
       sequenceDisplay: this.container.querySelector('#sequence-display'),
       progressBar: this.container.querySelector('#progress-bar .progress-fill'),
-      boardContainer: this.container.querySelector('#board-container'),
-      difficultyContainer: this.container.querySelector('.difficulty-select-container')
+      boardContainer: this.container.querySelector('#board-container')
     }
 
-    this.elements.difficultyContainer.appendChild(this.difficultySelect.render())
     this.elements.boardContainer.appendChild(this.board.render())
   }
 
   bindEvents() {
     this.elements.restartBtn.addEventListener('click', () => this.newGame())
-    this.timer.onTick = (elapsed) => {
-      this.elements.timer.textContent = formatTime(elapsed)
+    this.elements.settingsBtn.addEventListener('click', () => this.onChangeSettings())
+    this.timer.onTick = (displayMs, elapsedMs, isTimed) => {
+      this.elements.timer.textContent = formatTime(displayMs)
     }
-  }
-
-  setDifficulty(difficulty) {
-    if (difficulty === this.difficulty) return
-    this.difficulty = difficulty
-    this.newGame()
+    this.timer.onExpire = () => this.handleTimeUp()
   }
 
   newGame() {
@@ -109,9 +99,10 @@ export class SimonGame {
     const config = DIFFICULTIES[this.difficulty]
     this.currentSpeed = config.speed
 
+    this.timedOut = false
     this.elements.level.textContent = '1'
     this.elements.score.textContent = '0'
-    this.elements.timer.textContent = '00:00'
+    this.elements.timer.textContent = this.timer.isTimed() ? formatTime(this.timer.limitMs) : '00:00'
     this.elements.sequenceDisplay.textContent = '\u2014'
     this.elements.progressBar.style.width = '0%'
     this.elements.instructions.innerHTML = '<strong>How to play:</strong> Watch the sequence, then repeat it by clicking the pads. Each level adds one more step!'
@@ -223,14 +214,21 @@ export class SimonGame {
       content += '</div>'
 
       new Modal({
-        title: 'Game Over',
+        title: this.timedOut ? 'Time\'s Up!' : 'Game Over',
         content: content,
         actions: [
           { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
+          { label: 'Change Settings', handler: () => this.onChangeSettings() },
           { label: 'Back to Menu', handler: () => this.onBack() }
         ]
       }).open()
     }, 500)
+  }
+
+  handleTimeUp() {
+    if (this.gamePhase === 'gameover') return
+    this.timedOut = true
+    this.gameOver()
   }
 
   updateStats() {
@@ -251,7 +249,6 @@ export class SimonGame {
   destroy() {
     this.timer.stop()
     this.board.destroy()
-    this.difficultySelect.destroy()
     this.container.innerHTML = ''
   }
 }

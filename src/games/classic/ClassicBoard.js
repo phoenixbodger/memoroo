@@ -11,35 +11,38 @@ export class ClassicBoard {
     this.gridElement = null
   }
 
-  render(cardsData) {
+  render(cardsData, cols = 4) {
     // Destroy existing cards
     this.cards.forEach(card => card.destroy())
     this.cards = []
-    
+
+    const total = cardsData.length
+    const safeCols = Math.max(1, cols)
+    const rows = Math.max(1, Math.ceil(total / safeCols))
+
     this.container = document.createElement('div')
     this.container.className = 'classic-board'
-    
-    const difficulty = this.getDifficultyClass(cardsData.length)
-    
+
     this.gridElement = document.createElement('div')
-    this.gridElement.className = `game-grid ${difficulty}`
+    this.gridElement.className = 'game-grid'
     this.gridElement.setAttribute('role', 'grid')
     this.gridElement.setAttribute('aria-label', 'Game board')
-    
+
+    // Grid shape is driven by the chosen columns/rows (supports custom levels).
+    this.gridElement.style.gridTemplateColumns = `repeat(${safeCols}, 1fr)`
+    this.gridElement.style.setProperty('--cols', safeCols)
+    this.gridElement.style.setProperty('--rows', rows)
+    // Fit both width and height so non-square grids (e.g. 10×2) never overflow.
+    this.gridElement.style.width = `min(100cqw, calc(100cqh * ${safeCols} / ${rows}))`
+
     cardsData.forEach((cardData, index) => {
       const card = new ClassicCard(cardData, index, this.onCardClick)
       this.cards.push(card)
       this.gridElement.appendChild(card.render())
     })
-    
+
     this.container.appendChild(this.gridElement)
     return this.container
-  }
-
-  getDifficultyClass(count) {
-    if (count <= 16) return 'cols-4'
-    if (count <= 36) return 'cols-6'
-    return 'cols-8'
   }
 
   updateCard(index, cardData) {
