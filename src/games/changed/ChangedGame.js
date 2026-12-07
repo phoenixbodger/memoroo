@@ -32,6 +32,11 @@ export class ChangedGame {
     this.attempts = 0
     this.score = 0
     this.timedOut = false
+    // Whether the player isn't told how many changes there are (the "Random
+    // number" setting). When hidden they only ever learn there's "at least one
+    // more" until every change has been found.
+    this.changesHidden = false
+    this.findMessage = null
 
     this.viewTimer = null
     this.findTimer = null
@@ -127,18 +132,22 @@ export class ChangedGame {
     this.score = 0
     this.changedIndices = []
     this.timedOut = false
+    // The "Random number" setting hides the total from the player.
+    this.changesHidden = !!(this.settings.changes && this.settings.changes.type === 'random')
+    this.findMessage = null
 
     if (this.elements.round) this.elements.round.textContent = this.currentRound + '/' + this.totalRounds
     this.elements.score.textContent = '0'
     this.elements.timer.textContent = this.mainTimer.isTimed() ? formatTime(this.mainTimer.limitMs) : '00:00'
-    this.elements.found.textContent = '0/0'
+    this.elements.found.textContent = this.changesHidden ? '0' : '0/0'
     this.elements.phaseIndicator.textContent = 'Memorize the grid...'
     this.elements.phaseIndicator.className = 'changed-phase viewing'
 
     const config = this.getGridConfig()
     const totalTiles = config.rows * config.cols
     // How many changes to spot is chosen on the setup screen ("Number of
-    // changes"); never more than the number of tiles on the board.
+    // changes"); never more than the number of tiles on the board. For the
+    // "Random number" option getChangesCount returns a fresh hidden count.
     this.totalChanges = Math.min(getChangesCount(this.settings.changes), totalTiles)
 
     // Fill the board with faces from the pool. Cycling through the pool guards
@@ -224,15 +233,29 @@ export class ChangedGame {
     this.board.setAllDisabled(false)
     this.board.resetSelection()
 
-    this.elements.phaseIndicator.textContent = 'Find ' + this.totalChanges + ' change' + (this.totalChanges > 1 ? 's' : '') + '!'
+    if (this.changesHidden) {
+      // The player isn't told how many changes there are. For a single change
+      // we just ask them to find it; for several we only ever promise "at least
+      // one more" and keep that same message until every change is found.
+      this.findMessage = this.totalChanges > 1
+        ? "There's at least one more change to find!"
+        : 'Find the change!'
+      this.elements.phaseIndicator.textContent = this.findMessage
+      this.elements.found.textContent = String(this.foundChanges)
+    } else {
+      this.findMessage = null
+      this.elements.phaseIndicator.textContent = 'Find ' + this.totalChanges + ' change' + (this.totalChanges > 1 ? 's' : '') + '!'
+      this.elements.found.textContent = '0/' + this.totalChanges
+    }
     this.elements.phaseIndicator.className = 'changed-phase finding'
-    this.elements.found.textContent = '0/' + this.totalChanges
 
     const config = this.getGridConfig()
     this.findTimer = new CountdownTimer(config.timeLimit,
       (remaining) => {
         const seconds = Math.ceil(remaining / 1000)
-        this.elements.phaseIndicator.textContent = 'Find changes! ' + seconds + 's'
+        this.elements.phaseIndicator.textContent = this.changesHidden
+          ? this.findMessage + ' ' + seconds + 's'
+          : 'Find changes! ' + seconds + 's'
       },
       () => this.handleTimeout()
     )
@@ -254,7 +277,9 @@ export class ChangedGame {
       this.score += 100
 
       this.elements.score.textContent = this.score
-      this.elements.found.textContent = this.foundChanges + '/' + this.totalChanges
+      this.elements.found.textContent = this.changesHidden
+        ? String(this.foundChanges)
+        : (this.foundChanges + '/' + this.totalChanges)
 
       if (this.foundChanges === this.totalChanges) {
         this.roundComplete()

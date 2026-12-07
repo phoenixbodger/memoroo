@@ -35,11 +35,10 @@ export class GameSetup {
     this.timerCustomMax = this.timerUnit === 'seconds' ? 60 : 120
 
     // Games (e.g. "What Changed?") can offer an extra "Number of changes"
-    // selector, configured via the game's `changes` metadata.
+    // selector, configured via the game's `changes` metadata. The "random"
+    // option lets the game pick a hidden count (see getChangesCount).
     this.supportsChanges = this.config.supportsChanges === true
     this.changesOptions = (this.config.changes && this.config.changes.options) || []
-    this.changesMin = (this.config.changes && this.config.changes.min) || 1
-    this.changesMax = (this.config.changes && this.config.changes.max) || 10
 
     const initial = normalizeSetup(this.gameId, options.initial || {})
     this.difficulty = initial.difficulty
@@ -53,7 +52,6 @@ export class GameSetup {
     this.changesType = initial.changes
       ? initial.changes.type
       : ((this.config.changes && this.config.changes.default) || '1')
-    this.changesCount = initial.changes ? (initial.changes.count || 1) : 1
 
     this.difficultySelect = new DifficultySelect({
       difficulty: this.difficulty,
@@ -102,8 +100,6 @@ export class GameSetup {
       customCols: this.element.querySelector('#custom-cols'),
       customTimerPanel: this.element.querySelector('.custom-timer-panel'),
       customTimerMinutes: this.element.querySelector('#custom-timer-minutes'),
-      customChangesPanel: this.element.querySelector('.custom-changes-panel'),
-      customChanges: this.element.querySelector('#custom-changes'),
       customRoundsPanel: this.element.querySelector('.custom-rounds-panel'),
       customRounds: this.element.querySelector('#custom-rounds'),
       hint: this.element.querySelector('#setup-hint'),
@@ -114,7 +110,6 @@ export class GameSetup {
     this.elements.difficultyContainer.appendChild(this.difficultySelect.render())
     this.updateCustomSizePanel()
     this.updateTimerPanel()
-    this.updateChangesPanel()
     this.updateRoundsPanel()
     this.bindEvents()
     return this.element
@@ -181,10 +176,6 @@ export class GameSetup {
               </div>
             </label>
           `).join('')}
-        </div>
-        <div class="custom-changes-panel" hidden>
-          <label class="custom-size-label" for="custom-changes">Changes (${this.changesMin}–${this.changesMax})</label>
-          <input class="form-input custom-size-input" type="number" id="custom-changes" name="custom-changes" min="${this.changesMin}" max="${this.changesMax}" step="1" inputmode="numeric" value="${this.changesCount}">
         </div>
       </section>
     `
@@ -267,12 +258,6 @@ export class GameSetup {
       })
     }
 
-    if (this.elements.customChanges) {
-      this.elements.customChanges.addEventListener('input', (e) => {
-        this.changesCount = parseInt(e.target.value, 10) || 0
-      })
-    }
-
     if (this.elements.customRounds) {
       this.elements.customRounds.addEventListener('input', (e) => {
         this.roundsCount = parseInt(e.target.value, 10) || 0
@@ -306,7 +291,6 @@ export class GameSetup {
       opt.classList.toggle('selected', isSelected)
       opt.querySelector('input').checked = isSelected
     })
-    this.updateChangesPanel()
   }
 
   setRounds(type) {
@@ -337,15 +321,6 @@ export class GameSetup {
       this.elements.customTimerMinutes.value = this.timerUnit === 'seconds'
         ? (this.timerSeconds || 3)
         : (this.timerMinutes || 5)
-    }
-  }
-
-  updateChangesPanel() {
-    if (!this.supportsChanges || !this.elements.customChangesPanel) return
-    const isCustom = this.changesType === 'custom'
-    this.elements.customChangesPanel.hidden = !isCustom
-    if (isCustom && this.elements.customChanges) {
-      this.elements.customChanges.value = this.changesCount || this.changesMin
     }
   }
 
@@ -406,16 +381,6 @@ export class GameSetup {
     if (this.elements.hint) this.elements.hint.textContent = message
   }
 
-  // Returns the number of changes, or null (with a hint shown) if invalid.
-  readCustomChanges() {
-    const value = parseInt(this.elements.customChanges.value, 10)
-    if (!Number.isInteger(value) || value < this.changesMin || value > this.changesMax) {
-      this.showHint(`Enter a number of changes between ${this.changesMin} and ${this.changesMax}.`)
-      return null
-    }
-    return value
-  }
-
   // Returns the number of rounds, or null (with a hint shown) if invalid.
   readCustomRounds() {
     const value = parseInt(this.elements.customRounds.value, 10)
@@ -449,12 +414,9 @@ export class GameSetup {
     }
 
     if (this.supportsChanges) {
+      // "random" stores no fixed count; the game picks a hidden one per round.
       settings.changes = { type: this.changesType, count: 1 }
-      if (this.changesType === 'custom') {
-        const count = this.readCustomChanges()
-        if (!count) return
-        settings.changes.count = count
-      } else {
+      if (this.changesType !== 'random') {
         settings.changes.count = parseInt(this.changesType, 10) || 1
       }
     }

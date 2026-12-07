@@ -44,26 +44,29 @@ export function getPreviewTimeMs(timer) {
 }
 
 // Number of changes to spot. This is the "Number of changes" setting shown on
-// the setup screen for this game.
+// the setup screen for this game. "Random number" lets the game pick a hidden
+// count each round (see getChangesCount) so the player never knows up front
+// how many changes there are.
 export const CHANGES_OPTIONS = [
   { id: '1', value: 1, label: '1 change', description: 'Spot a single change', icon: '1️⃣' },
   { id: '2', value: 2, label: '2 changes', description: 'Spot two changes', icon: '2️⃣' },
   { id: '3', value: 3, label: '3 changes', description: 'Spot three changes', icon: '3️⃣' },
-  { id: 'custom', label: 'Custom', description: 'Choose your own', icon: '⚙️' }
+  { id: 'random', label: 'Random number', description: 'The game decides — unknown until you find them', icon: '🎲' }
 ]
 export const DEFAULT_CHANGES = '1'
 export const MIN_CHANGES = 1
 export const MAX_CHANGES = 10
 
 /**
- * Resolve a stored changes config ({ type, count }) into the number of changes
- * to place on the board. Unknown/missing values fall back to 1.
+ * Resolve a stored changes config ({ type }) into the number of changes to
+ * place on the board. A "random" type returns a fresh hidden count between
+ * MIN_CHANGES and MAX_CHANGES so the player can't predict it. Unknown/missing
+ * values fall back to 1.
  */
 export function getChangesCount(changes) {
   const c = changes || {}
-  if (c.type === 'custom') {
-    const n = Math.round(Number(c.count))
-    return Number.isFinite(n) ? Math.min(MAX_CHANGES, Math.max(MIN_CHANGES, n)) : MIN_CHANGES
+  if (c.type === 'random') {
+    return Math.floor(Math.random() * (MAX_CHANGES - MIN_CHANGES + 1)) + MIN_CHANGES
   }
   const option = CHANGES_OPTIONS.find(o => o.id === c.type)
   return option ? option.value : MIN_CHANGES
