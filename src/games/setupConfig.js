@@ -4,11 +4,21 @@
  * Each entry describes how a game is configured BEFORE it starts:
  *  - its display name/icon/description,
  *  - the difficulty options offered,
- *  - whether it supports a custom board size (Classic only).
+ *  - whether it supports a custom board size (Classic and Where Is It?),
+ *  - optional per-game timer settings (`timerOptions`, `timerUnit`,
+ *    `timerLabel`, `defaultTimer`). When a game omits these it falls back to
+ *    the shared `TIMER_OPTIONS` (minutes).
  *
  * Difficulty ids must match the keys of each game's `DIFFICULTIES` map.
  */
 import { CUSTOM_DEFAULTS, MIN_DIMENSION, MAX_DIMENSION, MAX_PAIRS } from './classic/constants.js'
+import {
+  CUSTOM_DEFAULTS as WHERE_CUSTOM_DEFAULTS,
+  MIN_DIMENSION as WHERE_MIN_DIMENSION,
+  MAX_DIMENSION as WHERE_MAX_DIMENSION,
+  DECK_TIMER_OPTIONS,
+  DEFAULT_DECK_TIMER
+} from './where/constants.js'
 
 export const GAME_SETUP = {
   classic: {
@@ -48,11 +58,24 @@ export const GAME_SETUP = {
     icon: '🔍',
     color: '#ffe66d',
     description: 'Memorize a grid of cards, then locate a specific one. Speed and accuracy matter.',
-    supportsCustomSize: false,
+    supportsCustomSize: true,
+    customSize: {
+      defaults: WHERE_CUSTOM_DEFAULTS,
+      min: WHERE_MIN_DIMENSION,
+      max: WHERE_MAX_DIMENSION,
+      // The where game doesn't pair cards, so an odd total is allowed.
+      requireEvenTotal: false
+    },
+    // For this game the timer controls how long the deck is shown.
+    timerLabel: 'Deck preview time',
+    timerUnit: 'seconds',
+    timerOptions: DECK_TIMER_OPTIONS,
+    defaultTimer: DEFAULT_DECK_TIMER,
     difficulties: [
-      { id: 'easy', label: 'Easy', description: '4×4 grid', icon: '🟢' },
-      { id: 'medium', label: 'Medium', description: '6×6 grid', icon: '🟡' },
-      { id: 'hard', label: 'Hard', description: '8×8 grid', icon: '🔴' }
+      { id: 'easy', label: 'Easy', description: '5×2 deck (10 cards)', icon: '🟢' },
+      { id: 'medium', label: 'Medium', description: '5×3 deck (15 cards)', icon: '🟡' },
+      { id: 'hard', label: 'Hard', description: '5×5 deck (25 cards)', icon: '🔴' },
+      { id: 'custom', label: 'Custom', description: 'Choose your own size', icon: '⚙️' }
     ]
   },
   matrix: {
@@ -95,7 +118,7 @@ export const TIMER_OPTIONS = [
 /** The default (unconfigured) setup for a game. */
 export function defaultSetup(gameId) {
   const cfg = GAME_SETUP[gameId] || {}
-  const base = { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
+  const base = { difficulty: 'easy', timer: { type: cfg.defaultTimer || 'none', minutes: 0, seconds: 0 } }
   if (cfg.supportsCustomSize && cfg.customSize) {
     base.customRows = cfg.customSize.defaults.rows
     base.customCols = cfg.customSize.defaults.cols
@@ -107,11 +130,16 @@ export function defaultSetup(gameId) {
 export function normalizeSetup(gameId, saved = {}) {
   const cfg = GAME_SETUP[gameId] || {}
   const defaults = defaultSetup(gameId)
-  const timer = saved.timer && saved.timer.type ? saved.timer : defaults.timer
+  let timer = saved.timer && saved.timer.type ? saved.timer : defaults.timer
+  // Games that list their own timer options only accept those ids; anything
+  // else (e.g. a stale "none" from an older version) falls back to the default.
+  if (Array.isArray(cfg.timerOptions) && !cfg.timerOptions.some(o => o.id === timer.type)) {
+    timer = defaults.timer
+  }
   // Games that don't offer a timer always run without a time limit.
   const resolvedTimer = cfg.supportsTimer === false
-    ? { type: 'none', minutes: 0 }
-    : { type: timer.type, minutes: timer.minutes || 0 }
+    ? { type: 'none', minutes: 0, seconds: 0 }
+    : { type: timer.type, minutes: timer.minutes || 0, seconds: timer.seconds || 0 }
   return {
     difficulty: saved.difficulty || defaults.difficulty,
     customRows: saved.customRows || defaults.customRows || CUSTOM_DEFAULTS.rows,

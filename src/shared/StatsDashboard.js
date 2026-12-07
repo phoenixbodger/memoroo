@@ -186,6 +186,14 @@ export class StatsDashboard {
           <span class="stat-label">Best Accuracy (Hard)</span>
           <span class="stat-value">${bestAccuracy.hard ? (bestAccuracy.hard * 100).toFixed(1) + '%' : '—'}</span>
         </div>
+        <div class="stat-card">
+          <span class="stat-label">Best Time (Custom)</span>
+          <span class="stat-value">${bestTimes.custom ? this.formatTime(bestTimes.custom) : '—'}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Best Accuracy (Custom)</span>
+          <span class="stat-value">${bestAccuracy.custom ? (bestAccuracy.custom * 100).toFixed(1) + '%' : '—'}</span>
+        </div>
       </div>
     `
   }

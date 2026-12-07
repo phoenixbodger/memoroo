@@ -98,11 +98,16 @@ Speed increases each level (`speedIncrement` 50 / 40 / 30 ms) down to the minimu
 
 **Where Is It?**
 
-| Difficulty | Grid | Memorize time | Time limit |
-|------------|------|---------------|------------|
-| Easy | 4×4 | 3.0 s | 30 s |
-| Medium | 6×6 | 2.0 s | 25 s |
-| Hard | 8×8 | 1.0 s | 20 s |
+Difficulty selects the number of cards (the size of the deck). The deck is
+shown for the time chosen in the **Deck preview time** setting, and each
+question then has its own find countdown.
+
+| Difficulty | Deck | Cards | Find time |
+|------------|------|-------|-----------|
+| Easy | 5×2 | 10 | 30 s |
+| Medium | 5×3 | 15 | 25 s |
+| Hard | 5×5 | 25 | 20 s |
+| Custom | 2×2 → 10×10 | rows × columns | 30 s |
 
 **Memory Matrix**
 
@@ -132,9 +137,14 @@ challenge is the growing sequence rather than the clock):
 | 5 minutes | Counts down from 300 s |
 | Custom | Counts down from the number of minutes you enter (1–120) |
 
-When the timer reaches zero the game ends with a **"Time's Up!"** result. For **Where Is
-It?** and **What Changed?** — which also have their own per-question find timers — the
-overall timer acts as a total cap on the whole game. **Simon Says** does not offer a timer.
+When the timer reaches zero the game ends with a **"Time's Up!"** result. For **What
+Changed?** — which also has its own per-question find timer — the overall timer acts as a
+total cap on the whole game. **Simon Says** does not offer a timer.
+
+**Where Is It?** is different: its setup timer is the **Deck preview time** — how long the
+deck stays face-up before it is hidden and you have to find the target card. It is measured
+in **seconds** (2 s / 3 s / 5 s / 10 s / custom 1–60 s) rather than minutes, and the game
+itself is untimed (the on-screen clock counts up).
 
 Your chosen difficulty and timer are remembered per game (`settings.gameSetup`), so the
 setup screen is pre-filled the next time you open that game.

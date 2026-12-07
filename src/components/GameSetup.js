@@ -2,8 +2,10 @@
  * Shared game setup screen.
  *
  * Shown when a game is selected (route `#<gameId>`) before the game itself
- * (route `#<gameId>?play`). Lets the player pick a difficulty level and an
- * overall timer (none / 1 minute / 5 minutes / custom) and then start.
+ * (route `#<gameId>?play`). Lets the player pick a difficulty level and a
+ * timer, then start. The timer defaults to the shared options (none / 1 minute
+ * / 5 minutes / custom) but a game may override them via its config — e.g.
+ * "Where Is It?" uses it as a seconds-based "deck preview time".
  */
 import { DifficultySelect } from './DifficultySelect.js'
 import { GAME_SETUP, TIMER_OPTIONS, normalizeSetup } from '../games/setupConfig.js'
@@ -16,12 +18,21 @@ export class GameSetup {
     this.onStart = options.onStart || (() => {})
     this.onHome = options.onHome || (() => {})
 
+    // The timer can be global (minutes) or game-specific (e.g. seconds for the
+    // "Where Is It?" deck-preview time). `timerUnit` controls the custom input.
+    this.timerOptions = this.config.timerOptions || TIMER_OPTIONS
+    this.timerUnit = this.config.timerUnit || 'minutes'
+    this.timerLabel = this.config.timerLabel || 'Timer'
+    this.timerUnitLabel = this.timerUnit === 'seconds' ? 'Seconds' : 'Minutes'
+    this.timerCustomMax = this.timerUnit === 'seconds' ? 60 : 120
+
     const initial = normalizeSetup(this.gameId, options.initial || {})
     this.difficulty = initial.difficulty
     this.customRows = initial.customRows
     this.customCols = initial.customCols
     this.timerType = initial.timer.type
     this.timerMinutes = initial.timer.minutes || 5
+    this.timerSeconds = initial.timer.seconds || 3
 
     this.difficultySelect = new DifficultySelect({
       difficulty: this.difficulty,
@@ -93,11 +104,12 @@ export class GameSetup {
   }
 
   getTimerHTML() {
+    const customValue = this.timerUnit === 'seconds' ? this.timerSeconds : this.timerMinutes
     return `
       <section class="setup-section">
-        <label class="difficulty-label">Timer</label>
-        <div class="difficulty-options" role="radiogroup" aria-label="Select timer">
-          ${TIMER_OPTIONS.map(t => `
+        <label class="difficulty-label">${this.timerLabel}</label>
+        <div class="difficulty-options" role="radiogroup" aria-label="Select ${this.timerLabel}">
+          ${this.timerOptions.map(t => `
             <label class="difficulty-option${t.id === this.timerType ? ' selected' : ''}" data-timer="${t.id}">
               <input type="radio" name="timer" value="${t.id}" ${t.id === this.timerType ? 'checked' : ''} aria-label="${t.label}: ${t.description}">
               <div class="option-content">
@@ -111,8 +123,8 @@ export class GameSetup {
           `).join('')}
         </div>
         <div class="custom-timer-panel" hidden>
-          <label class="custom-size-label" for="custom-timer-minutes">Minutes</label>
-          <input class="form-input custom-size-input" type="number" id="custom-timer-minutes" name="custom-timer-minutes" min="1" max="120" step="1" inputmode="numeric" value="${this.timerMinutes}">
+          <label class="custom-size-label" for="custom-timer-minutes">${this.timerUnitLabel}</label>
+          <input class="form-input custom-size-input" type="number" id="custom-timer-minutes" name="custom-timer-minutes" min="1" max="${this.timerCustomMax}" step="1" inputmode="numeric" value="${customValue}">
         </div>
         <p class="setup-hint" id="setup-hint" role="status" aria-live="polite"></p>
       </section>
@@ -138,7 +150,9 @@ export class GameSetup {
 
     if (this.elements.customTimerMinutes) {
       this.elements.customTimerMinutes.addEventListener('input', (e) => {
-        this.timerMinutes = parseInt(e.target.value, 10) || 0
+        const value = parseInt(e.target.value, 10) || 0
+        if (this.timerUnit === 'seconds') this.timerSeconds = value
+        else this.timerMinutes = value
       })
     }
 
@@ -177,7 +191,9 @@ export class GameSetup {
     const isCustom = this.timerType === 'custom'
     this.elements.customTimerPanel.hidden = !isCustom
     if (isCustom && this.elements.customTimerMinutes) {
-      this.elements.customTimerMinutes.value = this.timerMinutes || 5
+      this.elements.customTimerMinutes.value = this.timerUnit === 'seconds'
+        ? (this.timerSeconds || 3)
+        : (this.timerMinutes || 5)
     }
   }
 
@@ -196,24 +212,33 @@ export class GameSetup {
       return null
     }
     const total = rows * cols
-    if (total % 2 !== 0) {
+    // Pair-matching games need an even number of cards; others (e.g. Where Is It?) don't.
+    if (cs.requireEvenTotal !== false && total % 2 !== 0) {
       this.showHint(`Rows × columns must be even (you entered ${rows}×${cols} = ${total}). Try e.g. ${rows}×${cols + 1}.`)
       return null
     }
-    if (total / 2 > cs.maxPairs) {
+    if (cs.maxPairs && total / 2 > cs.maxPairs) {
       this.showHint(`Too many cards — max ${cs.maxPairs * 2} (${cs.maxPairs} pairs).`)
       return null
     }
     return { rows, cols }
   }
 
+  // Returns { seconds } or { minutes } depending on the game's timer unit.
   readCustomTimer() {
-    const minutes = parseInt(this.elements.customTimerMinutes.value, 10)
-    if (!Number.isInteger(minutes) || minutes < 1) {
+    const value = parseInt(this.elements.customTimerMinutes.value, 10)
+    if (this.timerUnit === 'seconds') {
+      if (!Number.isInteger(value) || value < 1 || value > this.timerCustomMax) {
+        this.showHint(`Enter a preview time between 1 and ${this.timerCustomMax} seconds.`)
+        return null
+      }
+      return { seconds: value }
+    }
+    if (!Number.isInteger(value) || value < 1) {
       this.showHint('Enter a timer of at least 1 minute.')
       return null
     }
-    return minutes
+    return { minutes: value }
   }
 
   showHint(message) {
@@ -222,7 +247,7 @@ export class GameSetup {
 
   start() {
     this.showHint('')
-    const settings = { difficulty: this.difficulty, timer: { type: this.timerType, minutes: 0 } }
+    const settings = { difficulty: this.difficulty, timer: { type: this.timerType, minutes: 0, seconds: 0 } }
 
     if (this.config.supportsCustomSize && this.difficulty === 'custom') {
       const size = this.readCustomSize()
@@ -232,9 +257,10 @@ export class GameSetup {
     }
 
     if (this.timerType === 'custom') {
-      const minutes = this.readCustomTimer()
-      if (minutes === null) return
-      settings.timer.minutes = minutes
+      const custom = this.readCustomTimer()
+      if (!custom) return
+      if (custom.seconds !== undefined) settings.timer.seconds = custom.seconds
+      else settings.timer.minutes = custom.minutes
     }
 
     this.onStart(settings)

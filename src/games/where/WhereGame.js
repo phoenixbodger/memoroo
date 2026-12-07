@@ -2,12 +2,12 @@
  * Where Is It? Game - Memorize grid, then locate specific card
  */
 import { createPairs, shuffle } from '../../utils/shuffle.js'
-import { formatTime, GameTimeControl, getTimerDurationMs, CountdownTimer } from '../../utils/timer.js'
+import { formatTime, GameTimeControl, CountdownTimer } from '../../utils/timer.js'
 import { audio } from '../../utils/audio.js'
 import { burstConfetti } from '../../utils/confetti.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
-import { DIFFICULTIES, EMOJI_SETS } from './constants.js'
+import { DIFFICULTIES, EMOJI_SETS, CUSTOM_DEFAULTS, getDeckTimeMs } from './constants.js'
 import { WhereBoard } from './WhereBoard.js'
 
 export class WhereGame {
@@ -28,11 +28,28 @@ export class WhereGame {
 
     this.memorizeTimer = null
     this.questionTimer = null
-    this.mainTimer = new GameTimeControl({ limitMs: getTimerDurationMs(this.settings.timer) })
+    // The setup "timer" sets how long the deck is shown (see getDeckTimeMs),
+    // so the game itself is untimed and the clock just counts elapsed time.
+    this.mainTimer = new GameTimeControl({ limitMs: null })
 
     this.board = new WhereBoard(this.handleCardClick.bind(this))
 
     this.elements = {}
+  }
+
+  // Resolve the grid dimensions for the current difficulty (handles "custom").
+  getGridConfig() {
+    if (this.difficulty === 'custom') {
+      const rows = this.settings.customRows || CUSTOM_DEFAULTS.rows
+      const cols = this.settings.customCols || CUSTOM_DEFAULTS.cols
+      return { rows, cols, label: `${cols}×${rows}`, timeLimit: DIFFICULTIES.custom.timeLimit }
+    }
+    return DIFFICULTIES[this.difficulty] || DIFFICULTIES.easy
+  }
+
+  difficultyLabel() {
+    if (this.difficulty === 'custom') return `Custom (${this.getGridConfig().label})`
+    return DIFFICULTIES[this.difficulty] ? DIFFICULTIES[this.difficulty].label : this.difficulty
   }
 
   async init() {
@@ -79,7 +96,7 @@ export class WhereGame {
       boardContainer: this.container.querySelector('#board-container')
     }
 
-    this.elements.boardContainer.appendChild(this.board.render(this.cards))
+    this.elements.boardContainer.appendChild(this.board.render(this.cards, this.getGridConfig()))
   }
 
   bindEvents() {
@@ -106,20 +123,22 @@ export class WhereGame {
     this.elements.phaseIndicator.className = 'where-phase memorize'
     this.elements.targetDisplay.style.display = 'none'
 
-    const config = DIFFICULTIES[this.difficulty]
+    const config = this.getGridConfig()
     const totalCards = config.rows * config.cols
     const pairsNeeded = Math.ceil(totalCards / 2)
     const emojis = shuffle(EMOJI_SETS).slice(0, pairsNeeded)
     this.cards = createPairs(emojis, 2).slice(0, totalCards)
 
     this.board.destroy()
-    this.elements.boardContainer.appendChild(this.board.render(this.cards))
+    this.elements.boardContainer.appendChild(this.board.render(this.cards, config))
     this.board.revealAll()
 
     this.mainTimer.reset()
     this.mainTimer.start()
 
-    this.memorizeTimer = new CountdownTimer(config.memorizeTime,
+    // How long the deck stays visible is chosen via the setup "Deck preview time".
+    const deckTimeMs = Math.max(1000, getDeckTimeMs(this.settings.timer))
+    this.memorizeTimer = new CountdownTimer(deckTimeMs,
       (remaining) => {
         const seconds = Math.ceil(remaining / 1000)
         this.elements.phaseIndicator.textContent = 'Memorize... ' + seconds + 's'
@@ -142,7 +161,7 @@ export class WhereGame {
     this.elements.phaseIndicator.textContent = 'Find the target card!'
     this.elements.phaseIndicator.className = 'where-phase query'
 
-    const config = DIFFICULTIES[this.difficulty]
+    const config = this.getGridConfig()
     this.questionTimer = new CountdownTimer(config.timeLimit,
       (remaining) => {
         const seconds = Math.ceil(remaining / 1000)
@@ -237,7 +256,7 @@ export class WhereGame {
       content += '<div class="stat-row"><span>Time:</span><strong>' + formatTime(elapsed, true) + '</strong>'
       content += isNewBestTime ? '<span class="badge new-record">New Record!</span>' : ''
       content += '</div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + DIFFICULTIES[this.difficulty].label + '</strong></div>'
+      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + this.difficultyLabel() + '</strong></div>'
       content += '</div>'
 
       new Modal({
@@ -272,7 +291,7 @@ export class WhereGame {
       content += '<div class="stat-row"><span>Result:</span><strong>Time\'s Up</strong></div>'
       content += '<div class="stat-row"><span>Correct:</span><strong>' + this.correctAnswers + '</strong></div>'
       content += '<div class="stat-row"><span>Accuracy:</span><strong>' + Math.round(accuracy * 100) + '%</strong></div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + DIFFICULTIES[this.difficulty].label + '</strong></div>'
+      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + this.difficultyLabel() + '</strong></div>'
       content += '</div>'
 
       new Modal({
