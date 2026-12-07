@@ -59,9 +59,9 @@ export const GAME_SETUP = {
     supportsCustomSize: false,
     supportsTimer: false,
     difficulties: [
-      { id: 'easy', label: 'Easy', description: 'Slower, shorter sequences', icon: '🟢' },
-      { id: 'medium', label: 'Medium', description: 'Normal speed', icon: '🟡' },
-      { id: 'hard', label: 'Hard', description: 'Faster, longer sequences', icon: '🔴' }
+      { id: 'easy', label: 'Easy', description: '2×2 grid · slower sequences', icon: '🟢' },
+      { id: 'medium', label: 'Medium', description: '3×3 grid · normal speed', icon: '🟡' },
+      { id: 'hard', label: 'Hard', description: '4×4 grid · faster sequences', icon: '🔴' }
     ]
   },
   where: {

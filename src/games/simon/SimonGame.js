@@ -19,6 +19,9 @@ export class SimonGame {
 
     this.settings = options.settings || { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
     this.difficulty = this.settings.difficulty
+    this.config = DIFFICULTIES[this.difficulty] || DIFFICULTIES.easy
+    this.gridSize = this.config.size
+    this.poolSize = this.gridSize * this.gridSize
     this.totalRounds = getRoundCount(this.settings.rounds)
     this.currentRound = 1
     this.roundResults = []
@@ -32,7 +35,7 @@ export class SimonGame {
     this.timedOut = false
 
     this.timer = new GameTimeControl({ limitMs: getTimerDurationMs(this.settings.timer) })
-    this.board = new SimonBoard(this.handlePadClick.bind(this))
+    this.board = new SimonBoard(this.handlePadClick.bind(this), this.gridSize)
 
     this.elements = {}
   }
@@ -133,13 +136,15 @@ export class SimonGame {
     this.playerSequence = []
     this.gamePhase = 'showing'
     this.canInput = false
-    this.board.setDisabled(true)
+    // Block input while the sequence plays, but don't dim the pads so the
+    // lights remain easy to see.
+    this.board.setDisabled(true, false)
 
     this.elements.level.textContent = this.level
     this.elements.sequenceDisplay.textContent = this.level
     this.elements.instructions.textContent = 'Watch carefully...'
 
-    this.sequence.push(Math.floor(Math.random() * 4))
+    this.sequence.push(Math.floor(Math.random() * this.poolSize))
 
     await this.showSequence()
 
@@ -155,7 +160,7 @@ export class SimonGame {
       const pad = this.board.getPad(index)
       if (pad) {
         pad.element.classList.add('lit')
-        audio.playSimonPad(index)
+        audio.playSimonPad(pad.data.freq)
         await new Promise(r => setTimeout(r, this.currentSpeed))
         pad.element.classList.remove('lit')
         await new Promise(r => setTimeout(r, this.currentSpeed / 2))
@@ -169,7 +174,7 @@ export class SimonGame {
     const pad = this.board.getPad(index)
     if (pad) {
       pad.element.classList.add('lit')
-      audio.playSimonPad(index)
+      audio.playSimonPad(pad.data.freq)
       setTimeout(() => pad.element.classList.remove('lit'), 200)
     }
 

@@ -27,13 +27,6 @@ class AudioManager {
     this.sounds.error = () => this._playTone(200, 0.2, 'sawtooth', 0.1)
     // Level up / win
     this.sounds.win = () => this._playArpeggio([523.25, 659.25, 783.99, 1046.5], 0.1, 'sine', 0.15)
-    // Simon pad tones (C major pentatonic)
-    this.sounds.simon = [
-      () => this._playTone(523.25, 0.3, 'sine', 0.2),   // C5
-      () => this._playTone(659.25, 0.3, 'sine', 0.2),   // E5
-      () => this._playTone(783.99, 0.3, 'sine', 0.2),   // G5
-      () => this._playTone(1046.5, 0.3, 'sine', 0.2)    // C6
-    ]
     // Card flip
     this.sounds.flip = () => this._playTone(1200, 0.03, 'sine', 0.05)
     // Curtain/wipe
@@ -95,12 +88,13 @@ class AudioManager {
     if (sound) sound()
   }
 
-  playSimonPad(index) {
+  // Play a Simon pad tone. Each pad supplies its own frequency (see
+  // SIMON_COLORS), so the game works with any number of pads/colours.
+  playSimonPad(freq) {
     if (!this.enabled) return
     if (!this.ctx) this.init()
     if (this.ctx.state === 'suspended') this.ctx.resume()
-    const sound = this.sounds.simon[index]
-    if (sound) sound()
+    if (typeof freq === 'number') this._playTone(freq, 0.3, 'sine', 0.2)
   }
 
   setEnabled(enabled) {

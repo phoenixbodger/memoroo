@@ -51,10 +51,18 @@ export class SimonPad {
     })
   }
 
-  setDisabled(disabled) {
+  setDisabled(disabled, dim = true) {
+    // `this.disabled` is the source of truth that blocks clicks/keydown. The
+    // native `disabled` attribute is only applied when dimming, because
+    // browsers ignore custom `cursor` styles on natively disabled buttons.
     this.disabled = disabled
-    this.element.disabled = disabled
-    this.element.classList.toggle('disabled', disabled)
+    this.element.disabled = disabled && dim
+    // The `.disabled` class dims the pad (opacity 0.5). When `dim` is false we
+    // still block input but keep full brightness, so the lit sequence stays
+    // clearly visible while the computer shows it. The `.waiting` class shows a
+    // "wait" cursor in that case so the player knows input is paused.
+    this.element.classList.toggle('disabled', disabled && dim)
+    this.element.classList.toggle('waiting', disabled && !dim)
   }
 
   destroy() {

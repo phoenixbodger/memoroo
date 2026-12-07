@@ -5,8 +5,10 @@ import { SimonPad } from './SimonPad.js'
 import { SIMON_COLORS } from './constants.js'
 
 export class SimonBoard {
-  constructor(onPadClick) {
+  constructor(onPadClick, size = 2) {
     this.onPadClick = onPadClick
+    this.size = size
+    this.padCount = size * size
     this.pads = []
     this.container = null
   }
@@ -14,13 +16,14 @@ export class SimonBoard {
   render() {
     this.container = document.createElement('div')
     this.container.className = 'simon-board'
+    this.container.style.setProperty('--cols', String(this.size))
     this.container.setAttribute('role', 'grid')
     this.container.setAttribute('aria-label', 'Simon game pads')
     
     this.pads.forEach(pad => pad.destroy())
     this.pads = []
 
-    SIMON_COLORS.forEach(colorData => {
+    SIMON_COLORS.slice(0, this.padCount).forEach(colorData => {
       const pad = new SimonPad(colorData, this.onPadClick)
       this.pads.push(pad)
       this.container.appendChild(pad.render())
@@ -46,8 +49,8 @@ export class SimonBoard {
     })
   }
 
-  setDisabled(disabled) {
-    this.pads.forEach(pad => pad.setDisabled(disabled))
+  setDisabled(disabled, dim = true) {
+    this.pads.forEach(pad => pad.setDisabled(disabled, dim))
   }
 
   destroy() {
