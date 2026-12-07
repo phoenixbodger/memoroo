@@ -79,7 +79,6 @@ export class WhereGame {
     html += '<div class="where-phase memorize" id="phase-indicator">Memorize the cards...</div>'
     html += '<div class="target-display" id="target-display" style="display: none;">'
     html += '<div class="target-card" id="target-card"></div>'
-    html += '<p>Where is this card?</p>'
     html += '</div>'
     html += '<div id="board-container"></div>'
     this.container.innerHTML = html

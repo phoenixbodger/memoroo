@@ -477,7 +477,6 @@ a { color: var(--info); text-decoration: none; } a:hover { text-decoration: unde
    Where Is It? - Target Display
    ========================================================================== */
 .target-display { text-align: center; margin: 1rem 0; }
-.target-display p { color: var(--text-secondary); margin: 0.5rem 0 0; }
 
 /* ==========================================================================
    What Changed? - Phase Indicator
