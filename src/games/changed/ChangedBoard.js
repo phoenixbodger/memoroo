@@ -10,13 +10,21 @@ export class ChangedBoard {
     this.container = null
   }
 
-  render(tilesData) {
+  render(tilesData, config = {}) {
     this.tiles.forEach(tile => tile.destroy())
     this.tiles = []
-    
+
+    // Grid shape is driven by the chosen columns/rows so non-square boards
+    // (e.g. 5×2) lay out correctly.
+    const cols = config.cols || Math.max(1, Math.round(Math.sqrt(tilesData.length) || 1))
+    const rows = config.rows || Math.max(1, Math.ceil((tilesData.length || cols) / cols))
+
     this.container = document.createElement('div')
     this.container.className = 'changed-board'
-    this.container.style.gridTemplateColumns = `repeat(${Math.sqrt(tilesData.length)}, 1fr)`
+    this.container.style.gridTemplateColumns = `repeat(${cols}, 1fr)`
+    this.container.style.setProperty('--cols', cols)
+    // Fit the board to BOTH the width and height of the board area.
+    this.container.style.width = `min(100cqw, calc(100cqh * ${cols} / ${rows}))`
     this.container.setAttribute('role', 'grid')
     this.container.setAttribute('aria-label', 'Game board')
     

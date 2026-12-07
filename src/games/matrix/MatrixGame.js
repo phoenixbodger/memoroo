@@ -6,6 +6,8 @@ import { formatTime, GameTimeControl, getTimerDurationMs, CountdownTimer } from 
 import { audio } from '../../utils/audio.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
+import { getRoundCount } from '../setupConfig.js'
+import { statRowsHtml, showRoundSummary } from '../roundsUI.js'
 import { DIFFICULTIES } from './constants.js'
 import { MatrixBoard } from './MatrixBoard.js'
 
@@ -18,6 +20,9 @@ export class MatrixGame {
 
     this.settings = options.settings || { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
     this.difficulty = this.settings.difficulty
+    this.totalRounds = getRoundCount(this.settings.rounds)
+    this.currentRound = 1
+    this.roundResults = []
     this.size = 3
     this.pattern = []
     this.playerPattern = []
@@ -48,6 +53,9 @@ export class MatrixGame {
     let html = ''
     html += '<header class="game-header">'
     html += '<div class="game-stats">'
+    if (this.totalRounds > 1) {
+      html += '<div class="stat-item"><span class="stat-value" id="round">1/' + this.totalRounds + '</span><span class="stat-label">Round</span></div>'
+    }
     html += '<div class="stat-item"><span class="stat-value" id="level">1</span><span class="stat-label">Level</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="accuracy">100%</span><span class="stat-label">Accuracy</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">' + (this.mainTimer.isTimed() ? 'Time Left' : 'Time') + '</span></div>'
@@ -71,6 +79,7 @@ export class MatrixGame {
       level: this.container.querySelector('#level'),
       accuracy: this.container.querySelector('#accuracy'),
       timer: this.container.querySelector('#timer'),
+      round: this.container.querySelector('#round'),
       settingsBtn: this.container.querySelector('#settings-btn'),
       restartBtn: this.container.querySelector('#restart-btn'),
       instructions: this.container.querySelector('#instructions'),
@@ -92,6 +101,12 @@ export class MatrixGame {
   }
 
   newGame() {
+    this.currentRound = 1
+    this.roundResults = []
+    this.startRound()
+  }
+
+  startRound() {
     this.level = 0
     this.correctTiles = 0
     this.totalTiles = 0
@@ -99,6 +114,7 @@ export class MatrixGame {
     this.timedOut = false
     this.size = DIFFICULTIES[this.difficulty].startSize
 
+    if (this.elements.round) this.elements.round.textContent = this.currentRound + '/' + this.totalRounds
     this.elements.level.textContent = '1'
     this.elements.accuracy.textContent = '100%'
     this.elements.timer.textContent = this.mainTimer.isTimed() ? formatTime(this.mainTimer.limitMs) : '00:00'
@@ -211,34 +227,118 @@ export class MatrixGame {
     if (this.showTimer) this.showTimer.stop()
 
     audio.play('error')
-    this.updateStats()
 
     const accuracy = this.totalTiles > 0 ? this.correctTiles / this.totalTiles : 0
     const isNewHighLevel = this.level > (storage.getStats('matrix').highestLevel || 0)
     const isNewBestAccuracy = accuracy > (storage.getStats('matrix').bestAccuracy || 0)
 
-    setTimeout(() => {
-      let content = '<div class="win-stats">'
-      content += '<div class="stat-row"><span>Level Reached:</span><strong>' + this.level + '</strong>'
-      content += isNewHighLevel ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Accuracy:</span><strong>' + Math.round(accuracy * 100) + '%</strong>'
-      content += isNewBestAccuracy ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Grid Size:</span><strong>' + this.size + 'x' + this.size + '</strong></div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + DIFFICULTIES[this.difficulty].label + '</strong></div>'
-      content += '</div>'
+    // Single round: keep the original end-of-game flow exactly as it was.
+    if (this.totalRounds <= 1) {
+      this.updateStats()
 
-      new Modal({
-        title: this.timedOut ? 'Time\'s Up!' : 'Game Over',
-        content: content,
-        actions: [
-          { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
-          { label: 'Change Settings', handler: () => this.onChangeSettings() },
-          { label: 'Back to Menu', handler: () => this.onBack() }
-        ]
-      }).open()
+      setTimeout(() => {
+        let content = '<div class="win-stats">'
+        content += '<div class="stat-row"><span>Level Reached:</span><strong>' + this.level + '</strong>'
+        content += isNewHighLevel ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Accuracy:</span><strong>' + Math.round(accuracy * 100) + '%</strong>'
+        content += isNewBestAccuracy ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Grid Size:</span><strong>' + this.size + 'x' + this.size + '</strong></div>'
+        content += '<div class="stat-row"><span>Difficulty:</span><strong>' + DIFFICULTIES[this.difficulty].label + '</strong></div>'
+        content += '</div>'
+
+        new Modal({
+          title: this.timedOut ? 'Time\'s Up!' : 'Game Over',
+          content: content,
+          actions: [
+            { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
+            { label: 'Change Settings', handler: () => this.onChangeSettings() },
+            { label: 'Back to Menu', handler: () => this.onBack() }
+          ]
+        }).open()
+      }, 500)
+      return
+    }
+
+    // Multi-round: record this attempt, then continue or finish.
+    this.roundResults.push({
+      round: this.currentRound,
+      level: this.level,
+      accuracy,
+      correctTiles: this.correctTiles,
+      timedOut: this.timedOut
+    })
+    this.recordRoundBest(accuracy)
+
+    const rows = [
+      { label: 'Level Reached', value: this.level, badge: isNewHighLevel ? 'New Record!' : '' },
+      { label: 'Accuracy', value: Math.round(accuracy * 100) + '%', badge: isNewBestAccuracy ? 'New Record!' : '' },
+      { label: 'Difficulty', value: DIFFICULTIES[this.difficulty].label }
+    ]
+
+    const isLastRound = this.currentRound >= this.totalRounds
+    setTimeout(() => {
+      if (!isLastRound) {
+        showRoundSummary({
+          round: this.currentRound,
+          totalRounds: this.totalRounds,
+          rows,
+          onNext: () => {
+            this.currentRound++
+            this.startRound()
+          }
+        })
+      } else {
+        this.showFinalSummary()
+      }
     }, 500)
+  }
+
+  recordRoundBest(accuracy) {
+    const stats = storage.getStats('matrix')
+    const updates = {}
+    if (this.level > (stats.highestLevel || 0)) updates.highestLevel = this.level
+    if (accuracy > (stats.bestAccuracy || 0)) updates.bestAccuracy = accuracy
+    if (Object.keys(updates).length) storage.updateStats('matrix', updates)
+  }
+
+  showFinalSummary() {
+    const stats = storage.getStats('matrix')
+    const roundsPlayed = this.roundResults.length
+    const totalCorrect = this.roundResults.reduce((s, r) => s + (r.correctTiles || 0), 0)
+    const bestLevel = this.roundResults.reduce((m, r) => Math.max(m, r.level || 0), 0)
+    const avgAccuracy = roundsPlayed > 0
+      ? this.roundResults.reduce((s, r) => s + (r.accuracy || 0), 0) / roundsPlayed
+      : 0
+
+    storage.updateStats('matrix', {
+      gamesPlayed: (stats.gamesPlayed || 0) + 1,
+      totalCorrect: (stats.totalCorrect || 0) + totalCorrect
+    })
+
+    const rows = [
+      { label: 'Rounds Played', value: roundsPlayed },
+      { label: 'Best Level', value: bestLevel },
+      { label: 'Average Accuracy', value: Math.round(avgAccuracy * 100) + '%' }
+    ]
+    this.roundResults.forEach(r => {
+      rows.push({
+        label: 'Round ' + r.round,
+        value: 'Level ' + r.level + ' · ' + Math.round(r.accuracy * 100) + '%' + (r.timedOut ? ' · Time\'s Up' : '')
+      })
+    })
+    rows.push({ label: 'Difficulty', value: DIFFICULTIES[this.difficulty].label })
+
+    new Modal({
+      title: 'All Rounds Complete!',
+      content: '<div class="win-stats">' + statRowsHtml(rows) + '</div>',
+      actions: [
+        { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
+        { label: 'Change Settings', handler: () => this.onChangeSettings() },
+        { label: 'Back to Menu', handler: () => this.onBack() }
+      ]
+    }).open()
   }
 
   handleTimeUp() {

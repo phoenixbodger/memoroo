@@ -1,12 +1,14 @@
 /**
  * Where Is It? Game - Memorize grid, then locate specific card
  */
-import { createPairs, shuffle } from '../../utils/shuffle.js'
+import { shuffle } from '../../utils/shuffle.js'
 import { formatTime, GameTimeControl, CountdownTimer } from '../../utils/timer.js'
 import { audio } from '../../utils/audio.js'
 import { burstConfetti } from '../../utils/confetti.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
+import { getRoundCount } from '../setupConfig.js'
+import { statRowsHtml, showRoundSummary } from '../roundsUI.js'
 import { DIFFICULTIES, EMOJI_SETS, CUSTOM_DEFAULTS, getDeckTimeMs } from './constants.js'
 import { WhereBoard } from './WhereBoard.js'
 
@@ -19,12 +21,17 @@ export class WhereGame {
 
     this.settings = options.settings || { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
     this.difficulty = this.settings.difficulty
+    this.totalRounds = getRoundCount(this.settings.rounds)
+    this.currentRound = 1
+    this.roundResults = []
     this.cards = []
     this.targetIndex = -1
     this.targetCard = null
     this.phase = 'memorize'
     this.correctAnswers = 0
     this.totalQuestions = 0
+    // Guards against double-counting a single question while feedback plays.
+    this.locked = false
 
     this.memorizeTimer = null
     this.questionTimer = null
@@ -65,6 +72,9 @@ export class WhereGame {
     let html = ''
     html += '<header class="game-header">'
     html += '<div class="game-stats">'
+    if (this.totalRounds > 1) {
+      html += '<div class="stat-item"><span class="stat-value" id="round">1/' + this.totalRounds + '</span><span class="stat-label">Round</span></div>'
+    }
     html += '<div class="stat-item"><span class="stat-value" id="score">0</span><span class="stat-label">Correct</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">' + (this.mainTimer.isTimed() ? 'Time Left' : 'Time') + '</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="accuracy">100%</span><span class="stat-label">Accuracy</span></div>'
@@ -87,6 +97,7 @@ export class WhereGame {
       score: this.container.querySelector('#score'),
       timer: this.container.querySelector('#timer'),
       accuracy: this.container.querySelector('#accuracy'),
+      round: this.container.querySelector('#round'),
       settingsBtn: this.container.querySelector('#settings-btn'),
       restartBtn: this.container.querySelector('#restart-btn'),
       phaseIndicator: this.container.querySelector('#phase-indicator'),
@@ -108,13 +119,21 @@ export class WhereGame {
   }
 
   newGame() {
+    this.currentRound = 1
+    this.roundResults = []
+    this.startRound()
+  }
+
+  startRound() {
     this.phase = 'memorize'
     this.correctAnswers = 0
     this.totalQuestions = 0
+    this.locked = false
     this.targetIndex = -1
     this.targetCard = null
 
     this.timedOut = false
+    if (this.elements.round) this.elements.round.textContent = this.currentRound + '/' + this.totalRounds
     this.elements.score.textContent = '0'
     this.elements.timer.textContent = this.mainTimer.isTimed() ? formatTime(this.mainTimer.limitMs) : '00:00'
     this.elements.accuracy.textContent = '100%'
@@ -124,9 +143,12 @@ export class WhereGame {
 
     const config = this.getGridConfig()
     const totalCards = config.rows * config.cols
-    const pairsNeeded = Math.ceil(totalCards / 2)
-    const emojis = shuffle(EMOJI_SETS).slice(0, pairsNeeded)
-    this.cards = createPairs(emojis, 2).slice(0, totalCards)
+    // Every card must be unique: a duplicated value would make the target
+    // ambiguous (two tiles would match the prompt). EMOJI_SETS is sized so the
+    // largest supported deck (MAX_DIMENSION × MAX_DIMENSION cards) still fills
+    // with distinct faces.
+    const emojis = shuffle(EMOJI_SETS).slice(0, totalCards)
+    this.cards = emojis.map((emoji, i) => ({ id: emoji + '-' + i, value: emoji, matched: false }))
 
     this.board.destroy()
     this.elements.boardContainer.appendChild(this.board.render(this.cards, config))
@@ -149,6 +171,7 @@ export class WhereGame {
 
   startQueryPhase() {
     this.phase = 'query'
+    this.locked = false
     this.board.hideAll()
     this.board.setAllDisabled(false)
 
@@ -172,7 +195,10 @@ export class WhereGame {
   }
 
   handleCardClick(index) {
-    if (this.phase !== 'query') return
+    if (this.phase !== 'query' || this.locked) return
+    // Lock while feedback plays and the next question is set up, so extra
+    // clicks can't be counted twice. startQueryPhase clears the lock.
+    this.locked = true
     if (this.questionTimer) this.questionTimer.stop()
 
     this.totalQuestions++
@@ -200,7 +226,8 @@ export class WhereGame {
   }
 
   handleTimeout() {
-    if (this.phase !== 'query') return
+    if (this.phase !== 'query' || this.locked) return
+    this.locked = true
     this.totalQuestions++
     this.updateAccuracy()
 
@@ -241,33 +268,125 @@ export class WhereGame {
     audio.play('win')
     burstConfetti({ particleCount: 100 })
 
-    this.updateStats(elapsed, accuracy)
+    // Single round: keep the original end-of-game flow exactly as it was.
+    if (this.totalRounds <= 1) {
+      this.updateStats(elapsed, accuracy)
 
-    const isNewBestTime = this.isNewBestTime(elapsed)
+      const isNewBestTime = this.isNewBestTime(elapsed)
+      const isNewBestAccuracy = this.isNewBestAccuracy(accuracy)
+
+      setTimeout(() => {
+        let content = '<div class="win-stats">'
+        content += '<div class="stat-row"><span>Correct:</span><strong>' + this.correctAnswers + '/10</strong></div>'
+        content += '<div class="stat-row"><span>Accuracy:</span><strong>' + Math.round(accuracy * 100) + '%</strong>'
+        content += isNewBestAccuracy ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Time:</span><strong>' + formatTime(elapsed, true) + '</strong>'
+        content += isNewBestTime ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Difficulty:</span><strong>' + this.difficultyLabel() + '</strong></div>'
+        content += '</div>'
+
+        new Modal({
+          title: 'Complete!',
+          content: content,
+          actions: [
+            { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
+            { label: 'Change Settings', handler: () => this.onChangeSettings() },
+            { label: 'Back to Menu', handler: () => this.onBack() }
+          ]
+        }).open()
+      }, 500)
+      return
+    }
+
+    // Multi-round: record this set, then continue or finish.
     const isNewBestAccuracy = this.isNewBestAccuracy(accuracy)
 
-    setTimeout(() => {
-      let content = '<div class="win-stats">'
-      content += '<div class="stat-row"><span>Correct:</span><strong>' + this.correctAnswers + '/10</strong></div>'
-      content += '<div class="stat-row"><span>Accuracy:</span><strong>' + Math.round(accuracy * 100) + '%</strong>'
-      content += isNewBestAccuracy ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Time:</span><strong>' + formatTime(elapsed, true) + '</strong>'
-      content += isNewBestTime ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + this.difficultyLabel() + '</strong></div>'
-      content += '</div>'
+    this.roundResults.push({
+      round: this.currentRound,
+      correct: this.correctAnswers,
+      total: this.totalQuestions,
+      accuracy,
+      time: elapsed
+    })
+    this.recordRoundBest(elapsed, accuracy)
 
-      new Modal({
-        title: 'Complete!',
-        content: content,
-        actions: [
-          { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
-          { label: 'Change Settings', handler: () => this.onChangeSettings() },
-          { label: 'Back to Menu', handler: () => this.onBack() }
-        ]
-      }).open()
+    const rows = [
+      { label: 'Correct', value: this.correctAnswers + '/' + this.totalQuestions },
+      { label: 'Accuracy', value: Math.round(accuracy * 100) + '%', badge: isNewBestAccuracy ? 'New Record!' : '' },
+      { label: 'Difficulty', value: this.difficultyLabel() }
+    ]
+
+    const isLastRound = this.currentRound >= this.totalRounds
+    setTimeout(() => {
+      if (!isLastRound) {
+        showRoundSummary({
+          round: this.currentRound,
+          totalRounds: this.totalRounds,
+          rows,
+          onNext: () => {
+            this.currentRound++
+            this.startRound()
+          }
+        })
+      } else {
+        this.showFinalSummary()
+      }
     }, 500)
+  }
+
+  recordRoundBest(elapsed, accuracy) {
+    const stats = storage.getStats('where')
+    const diffKey = this.difficulty
+    const updates = {}
+
+    if (!stats.bestTime || !stats.bestTime[diffKey] || elapsed < stats.bestTime[diffKey]) {
+      updates.bestTime = Object.assign({}, stats.bestTime, { [diffKey]: elapsed })
+    }
+    if (!stats.bestAccuracy || !stats.bestAccuracy[diffKey] || accuracy > stats.bestAccuracy[diffKey]) {
+      updates.bestAccuracy = Object.assign({}, stats.bestAccuracy, { [diffKey]: accuracy })
+    }
+
+    if (Object.keys(updates).length) storage.updateStats('where', updates)
+  }
+
+  showFinalSummary() {
+    const stats = storage.getStats('where')
+    const roundsPlayed = this.roundResults.length
+    const totalCorrect = this.roundResults.reduce((s, r) => s + (r.correct || 0), 0)
+    const totalQuestions = this.roundResults.reduce((s, r) => s + (r.total || 0), 0)
+    const overallAccuracy = totalQuestions > 0 ? totalCorrect / totalQuestions : 0
+    const totalTime = this.roundResults.reduce((s, r) => s + (r.time || 0), 0)
+
+    storage.updateStats('where', {
+      gamesPlayed: (stats.gamesPlayed || 0) + 1,
+      totalCorrect: (stats.totalCorrect || 0) + totalCorrect
+    })
+
+    const rows = [
+      { label: 'Rounds Played', value: roundsPlayed },
+      { label: 'Total Correct', value: totalCorrect + '/' + totalQuestions },
+      { label: 'Overall Accuracy', value: Math.round(overallAccuracy * 100) + '%' },
+      { label: 'Total Time', value: formatTime(totalTime, true) }
+    ]
+    this.roundResults.forEach(r => {
+      rows.push({
+        label: 'Round ' + r.round,
+        value: r.correct + '/' + r.total + ' · ' + Math.round(r.accuracy * 100) + '%'
+      })
+    })
+    rows.push({ label: 'Difficulty', value: this.difficultyLabel() })
+
+    new Modal({
+      title: 'All Rounds Complete!',
+      content: '<div class="win-stats">' + statRowsHtml(rows) + '</div>',
+      actions: [
+        { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
+        { label: 'Change Settings', handler: () => this.onChangeSettings() },
+        { label: 'Back to Menu', handler: () => this.onBack() }
+      ]
+    }).open()
   }
 
   handleTimeUp() {

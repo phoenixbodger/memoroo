@@ -2,13 +2,21 @@
  * Shared game setup screen.
  *
  * Shown when a game is selected (route `#<gameId>`) before the game itself
- * (route `#<gameId>?play`). Lets the player pick a difficulty level and a
- * timer, then start. The timer defaults to the shared options (none / 1 minute
- * / 5 minutes / custom) but a game may override them via its config — e.g.
- * "Where Is It?" uses it as a seconds-based "deck preview time".
+ * (route `#<gameId>?play`). Lets the player pick a difficulty level, a timer
+ * and a number of rounds, then start. The timer defaults to the shared options
+ * (none / 1 minute / 5 minutes / custom) but a game may override them via its
+ * config — e.g. "Where Is It?" uses it as a seconds-based "deck preview time".
  */
 import { DifficultySelect } from './DifficultySelect.js'
-import { GAME_SETUP, TIMER_OPTIONS, normalizeSetup } from '../games/setupConfig.js'
+import {
+  GAME_SETUP,
+  TIMER_OPTIONS,
+  ROUNDS_OPTIONS,
+  MIN_ROUNDS,
+  MAX_ROUNDS,
+  getRoundCount,
+  normalizeSetup
+} from '../games/setupConfig.js'
 
 export class GameSetup {
   constructor(options = {}) {
@@ -26,6 +34,13 @@ export class GameSetup {
     this.timerUnitLabel = this.timerUnit === 'seconds' ? 'Seconds' : 'Minutes'
     this.timerCustomMax = this.timerUnit === 'seconds' ? 60 : 120
 
+    // Games (e.g. "What Changed?") can offer an extra "Number of changes"
+    // selector, configured via the game's `changes` metadata.
+    this.supportsChanges = this.config.supportsChanges === true
+    this.changesOptions = (this.config.changes && this.config.changes.options) || []
+    this.changesMin = (this.config.changes && this.config.changes.min) || 1
+    this.changesMax = (this.config.changes && this.config.changes.max) || 10
+
     const initial = normalizeSetup(this.gameId, options.initial || {})
     this.difficulty = initial.difficulty
     this.customRows = initial.customRows
@@ -33,6 +48,12 @@ export class GameSetup {
     this.timerType = initial.timer.type
     this.timerMinutes = initial.timer.minutes || 5
     this.timerSeconds = initial.timer.seconds || 3
+    this.roundsType = initial.rounds.type
+    this.roundsCount = getRoundCount(initial.rounds)
+    this.changesType = initial.changes
+      ? initial.changes.type
+      : ((this.config.changes && this.config.changes.default) || '1')
+    this.changesCount = initial.changes ? (initial.changes.count || 1) : 1
 
     this.difficultySelect = new DifficultySelect({
       difficulty: this.difficulty,
@@ -62,6 +83,12 @@ export class GameSetup {
 
       ${this.supportsTimer ? this.getTimerHTML() : ''}
 
+      ${this.getChangesHTML()}
+
+      ${this.getRoundsHTML()}
+
+      <p class="setup-hint" id="setup-hint" role="status" aria-live="polite"></p>
+
       <div class="setup-actions">
         <button class="btn btn-primary setup-start" id="setup-start">Start Game</button>
         <button class="btn btn-secondary setup-home" id="setup-home" aria-label="Back to home">Home</button>
@@ -75,6 +102,10 @@ export class GameSetup {
       customCols: this.element.querySelector('#custom-cols'),
       customTimerPanel: this.element.querySelector('.custom-timer-panel'),
       customTimerMinutes: this.element.querySelector('#custom-timer-minutes'),
+      customChangesPanel: this.element.querySelector('.custom-changes-panel'),
+      customChanges: this.element.querySelector('#custom-changes'),
+      customRoundsPanel: this.element.querySelector('.custom-rounds-panel'),
+      customRounds: this.element.querySelector('#custom-rounds'),
       hint: this.element.querySelector('#setup-hint'),
       startBtn: this.element.querySelector('#setup-start'),
       homeBtn: this.element.querySelector('#setup-home')
@@ -83,6 +114,8 @@ export class GameSetup {
     this.elements.difficultyContainer.appendChild(this.difficultySelect.render())
     this.updateCustomSizePanel()
     this.updateTimerPanel()
+    this.updateChangesPanel()
+    this.updateRoundsPanel()
     this.bindEvents()
     return this.element
   }
@@ -126,7 +159,59 @@ export class GameSetup {
           <label class="custom-size-label" for="custom-timer-minutes">${this.timerUnitLabel}</label>
           <input class="form-input custom-size-input" type="number" id="custom-timer-minutes" name="custom-timer-minutes" min="1" max="${this.timerCustomMax}" step="1" inputmode="numeric" value="${customValue}">
         </div>
-        <p class="setup-hint" id="setup-hint" role="status" aria-live="polite"></p>
+      </section>
+    `
+  }
+
+  getChangesHTML() {
+    if (!this.supportsChanges) return ''
+    return `
+      <section class="setup-section">
+        <label class="difficulty-label">Number of changes</label>
+        <div class="difficulty-options" role="radiogroup" aria-label="Select number of changes">
+          ${this.changesOptions.map(c => `
+            <label class="difficulty-option${c.id === this.changesType ? ' selected' : ''}" data-changes="${c.id}">
+              <input type="radio" name="changes" value="${c.id}" ${c.id === this.changesType ? 'checked' : ''} aria-label="${c.label}: ${c.description}">
+              <div class="option-content">
+                <span class="option-icon">${c.icon}</span>
+                <div class="option-text">
+                  <span class="option-label">${c.label}</span>
+                  <span class="option-desc">${c.description}</span>
+                </div>
+              </div>
+            </label>
+          `).join('')}
+        </div>
+        <div class="custom-changes-panel" hidden>
+          <label class="custom-size-label" for="custom-changes">Changes (${this.changesMin}–${this.changesMax})</label>
+          <input class="form-input custom-size-input" type="number" id="custom-changes" name="custom-changes" min="${this.changesMin}" max="${this.changesMax}" step="1" inputmode="numeric" value="${this.changesCount}">
+        </div>
+      </section>
+    `
+  }
+
+  getRoundsHTML() {
+    return `
+      <section class="setup-section">
+        <label class="difficulty-label">Rounds</label>
+        <div class="difficulty-options" role="radiogroup" aria-label="Select number of rounds">
+          ${ROUNDS_OPTIONS.map(r => `
+            <label class="difficulty-option${r.id === this.roundsType ? ' selected' : ''}" data-rounds="${r.id}">
+              <input type="radio" name="rounds" value="${r.id}" ${r.id === this.roundsType ? 'checked' : ''} aria-label="${r.label}: ${r.description}">
+              <div class="option-content">
+                <span class="option-icon">${r.icon}</span>
+                <div class="option-text">
+                  <span class="option-label">${r.label}</span>
+                  <span class="option-desc">${r.description}</span>
+                </div>
+              </div>
+            </label>
+          `).join('')}
+        </div>
+        <div class="custom-rounds-panel" hidden>
+          <label class="custom-size-label" for="custom-rounds">Rounds (${MIN_ROUNDS}–${MAX_ROUNDS})</label>
+          <input class="form-input custom-size-input" type="number" id="custom-rounds" name="custom-rounds" min="${MIN_ROUNDS}" max="${MAX_ROUNDS}" step="1" inputmode="numeric" value="${this.roundsCount}">
+        </div>
       </section>
     `
   }
@@ -148,11 +233,49 @@ export class GameSetup {
       })
     })
 
+    // Rounds radio options (clicking the label should also select it)
+    this.element.querySelectorAll('.difficulty-option[data-rounds] input').forEach(input => {
+      input.addEventListener('change', (e) => this.setRounds(e.target.value))
+    })
+    this.element.querySelectorAll('.difficulty-option[data-rounds]').forEach(option => {
+      option.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT') {
+          const input = option.querySelector('input')
+          if (input) input.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+      })
+    })
+
+    // Number-of-changes radio options (clicking the label should also select it)
+    this.element.querySelectorAll('.difficulty-option[data-changes] input').forEach(input => {
+      input.addEventListener('change', (e) => this.setChanges(e.target.value))
+    })
+    this.element.querySelectorAll('.difficulty-option[data-changes]').forEach(option => {
+      option.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT') {
+          const input = option.querySelector('input')
+          if (input) input.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+      })
+    })
+
     if (this.elements.customTimerMinutes) {
       this.elements.customTimerMinutes.addEventListener('input', (e) => {
         const value = parseInt(e.target.value, 10) || 0
         if (this.timerUnit === 'seconds') this.timerSeconds = value
         else this.timerMinutes = value
+      })
+    }
+
+    if (this.elements.customChanges) {
+      this.elements.customChanges.addEventListener('input', (e) => {
+        this.changesCount = parseInt(e.target.value, 10) || 0
+      })
+    }
+
+    if (this.elements.customRounds) {
+      this.elements.customRounds.addEventListener('input', (e) => {
+        this.roundsCount = parseInt(e.target.value, 10) || 0
       })
     }
 
@@ -176,6 +299,26 @@ export class GameSetup {
     this.updateTimerPanel()
   }
 
+  setChanges(type) {
+    this.changesType = type
+    this.element.querySelectorAll('.difficulty-option[data-changes]').forEach(opt => {
+      const isSelected = opt.dataset.changes === type
+      opt.classList.toggle('selected', isSelected)
+      opt.querySelector('input').checked = isSelected
+    })
+    this.updateChangesPanel()
+  }
+
+  setRounds(type) {
+    this.roundsType = type
+    this.element.querySelectorAll('.difficulty-option[data-rounds]').forEach(opt => {
+      const isSelected = opt.dataset.rounds === type
+      opt.classList.toggle('selected', isSelected)
+      opt.querySelector('input').checked = isSelected
+    })
+    this.updateRoundsPanel()
+  }
+
   updateCustomSizePanel() {
     if (!this.elements.customPanel) return
     const isCustom = this.difficulty === 'custom'
@@ -194,6 +337,24 @@ export class GameSetup {
       this.elements.customTimerMinutes.value = this.timerUnit === 'seconds'
         ? (this.timerSeconds || 3)
         : (this.timerMinutes || 5)
+    }
+  }
+
+  updateChangesPanel() {
+    if (!this.supportsChanges || !this.elements.customChangesPanel) return
+    const isCustom = this.changesType === 'custom'
+    this.elements.customChangesPanel.hidden = !isCustom
+    if (isCustom && this.elements.customChanges) {
+      this.elements.customChanges.value = this.changesCount || this.changesMin
+    }
+  }
+
+  updateRoundsPanel() {
+    if (!this.elements.customRoundsPanel) return
+    const isCustom = this.roundsType === 'custom'
+    this.elements.customRoundsPanel.hidden = !isCustom
+    if (isCustom && this.elements.customRounds) {
+      this.elements.customRounds.value = this.roundsCount || MIN_ROUNDS
     }
   }
 
@@ -245,9 +406,33 @@ export class GameSetup {
     if (this.elements.hint) this.elements.hint.textContent = message
   }
 
+  // Returns the number of changes, or null (with a hint shown) if invalid.
+  readCustomChanges() {
+    const value = parseInt(this.elements.customChanges.value, 10)
+    if (!Number.isInteger(value) || value < this.changesMin || value > this.changesMax) {
+      this.showHint(`Enter a number of changes between ${this.changesMin} and ${this.changesMax}.`)
+      return null
+    }
+    return value
+  }
+
+  // Returns the number of rounds, or null (with a hint shown) if invalid.
+  readCustomRounds() {
+    const value = parseInt(this.elements.customRounds.value, 10)
+    if (!Number.isInteger(value) || value < MIN_ROUNDS || value > MAX_ROUNDS) {
+      this.showHint(`Enter a number of rounds between ${MIN_ROUNDS} and ${MAX_ROUNDS}.`)
+      return null
+    }
+    return value
+  }
+
   start() {
     this.showHint('')
-    const settings = { difficulty: this.difficulty, timer: { type: this.timerType, minutes: 0, seconds: 0 } }
+    const settings = {
+      difficulty: this.difficulty,
+      timer: { type: this.timerType, minutes: 0, seconds: 0 },
+      rounds: { type: this.roundsType, count: 1 }
+    }
 
     if (this.config.supportsCustomSize && this.difficulty === 'custom') {
       const size = this.readCustomSize()
@@ -261,6 +446,25 @@ export class GameSetup {
       if (!custom) return
       if (custom.seconds !== undefined) settings.timer.seconds = custom.seconds
       else settings.timer.minutes = custom.minutes
+    }
+
+    if (this.supportsChanges) {
+      settings.changes = { type: this.changesType, count: 1 }
+      if (this.changesType === 'custom') {
+        const count = this.readCustomChanges()
+        if (!count) return
+        settings.changes.count = count
+      } else {
+        settings.changes.count = parseInt(this.changesType, 10) || 1
+      }
+    }
+
+    if (this.roundsType === 'custom') {
+      const count = this.readCustomRounds()
+      if (!count) return
+      settings.rounds.count = count
+    } else {
+      settings.rounds.count = parseInt(this.roundsType, 10) || 1
     }
 
     this.onStart(settings)

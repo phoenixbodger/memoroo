@@ -7,6 +7,8 @@ import { audio } from '../../utils/audio.js'
 import { burstConfetti } from '../../utils/confetti.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
+import { getRoundCount } from '../setupConfig.js'
+import { statRowsHtml, showRoundSummary } from '../roundsUI.js'
 import { ClassicBoard } from './ClassicBoard.js'
 import {
   DIFFICULTIES,
@@ -32,6 +34,9 @@ export class ClassicGame {
     this.customRows = this.settings.customRows || CUSTOM_DEFAULTS.rows
     this.customCols = this.settings.customCols || CUSTOM_DEFAULTS.cols
     this.pairs = DIFFICULTIES[this.difficulty] ? DIFFICULTIES[this.difficulty].pairs : (this.customRows * this.customCols) / 2
+    this.totalRounds = getRoundCount(this.settings.rounds)
+    this.currentRound = 1
+    this.roundResults = []
     this.cards = []
     this.flippedIndices = []
     this.matchedIndices = []
@@ -59,6 +64,9 @@ export class ClassicGame {
     let html = ''
     html += '<header class="game-header">'
     html += '<div class="game-stats">'
+    if (this.totalRounds > 1) {
+      html += '<div class="stat-item"><span class="stat-value" id="round">1/' + this.totalRounds + '</span><span class="stat-label">Round</span></div>'
+    }
     html += '<div class="stat-item"><span class="stat-value" id="moves">0</span><span class="stat-label">Moves</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">' + (this.timer.isTimed() ? 'Time Left' : 'Time') + '</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="pairs">0/0</span><span class="stat-label">Pairs</span></div>'
@@ -77,6 +85,7 @@ export class ClassicGame {
       moves: this.container.querySelector('#moves'),
       timer: this.container.querySelector('#timer'),
       pairs: this.container.querySelector('#pairs'),
+      round: this.container.querySelector('#round'),
       settingsBtn: this.container.querySelector('#settings-btn'),
       restartBtn: this.container.querySelector('#restart-btn'),
       boardContainer: this.container.querySelector('#board-container')
@@ -108,12 +117,20 @@ export class ClassicGame {
   }
 
   newGame() {
+    this.currentRound = 1
+    this.roundResults = []
+    this.startRound()
+  }
+
+  startRound() {
     this.flippedIndices = []
     this.matchedIndices = []
     this.moves = 0
     this.gameStarted = false
     this.gameWon = false
     this.canFlip = true
+
+    if (this.elements.round) this.elements.round.textContent = this.currentRound + '/' + this.totalRounds
 
     const config = this.getConfig()
     this.pairs = config.pairs
@@ -196,36 +213,55 @@ export class ClassicGame {
     const elapsed = this.timer.getElapsed()
     const config = this.getConfig()
 
-    this.updateStats(elapsed)
-    burstConfetti({ particleCount: 150 })
-    audio.play('win')
+    // Single round: keep the original end-of-game flow exactly as it was.
+    if (this.totalRounds <= 1) {
+      this.updateStats(elapsed)
+      burstConfetti({ particleCount: 150 })
+      audio.play('win')
 
+      const bestTime = this.getBestTime()
+      const bestMoves = this.getBestMoves()
+      const isNewTimeRecord = !bestTime || elapsed < bestTime
+      const isNewMoveRecord = !bestMoves || this.moves < bestMoves
+
+      setTimeout(() => {
+        let content = '<div class="win-stats">'
+        content += '<div class="stat-row"><span>Time:</span><strong>' + formatTime(elapsed, true) + '</strong>'
+        content += isNewTimeRecord ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Moves:</span><strong>' + this.moves + '</strong>'
+        content += isNewMoveRecord ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Difficulty:</span><strong>' + config.label + '</strong></div>'
+        content += '</div>'
+
+        new Modal({
+          title: 'You Won!',
+          content: content,
+          actions: [
+            { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
+            { label: 'Change Settings', handler: () => this.onChangeSettings() },
+            { label: 'Back to Menu', handler: () => this.onBack() }
+          ]
+        }).open()
+      }, 500)
+      return
+    }
+
+    // Multi-round: record this round, then continue or finish.
     const bestTime = this.getBestTime()
     const bestMoves = this.getBestMoves()
     const isNewTimeRecord = !bestTime || elapsed < bestTime
     const isNewMoveRecord = !bestMoves || this.moves < bestMoves
 
-    setTimeout(() => {
-      let content = '<div class="win-stats">'
-      content += '<div class="stat-row"><span>Time:</span><strong>' + formatTime(elapsed, true) + '</strong>'
-      content += isNewTimeRecord ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Moves:</span><strong>' + this.moves + '</strong>'
-      content += isNewMoveRecord ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + config.label + '</strong></div>'
-      content += '</div>'
+    burstConfetti({ particleCount: 150 })
+    audio.play('win')
 
-      new Modal({
-        title: 'You Won!',
-        content: content,
-        actions: [
-          { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
-          { label: 'Change Settings', handler: () => this.onChangeSettings() },
-          { label: 'Back to Menu', handler: () => this.onBack() }
-        ]
-      }).open()
-    }, 500)
+    this.advanceRound([
+      { label: 'Time', value: formatTime(elapsed, true), badge: isNewTimeRecord ? 'New Record!' : '' },
+      { label: 'Moves', value: this.moves, badge: isNewMoveRecord ? 'New Record!' : '' },
+      { label: 'Difficulty', value: config.label }
+    ], { won: true, time: elapsed })
   }
 
   handleTimeUp() {
@@ -237,30 +273,115 @@ export class ClassicGame {
 
     const elapsed = this.timer.getElapsed()
     const config = this.getConfig()
-    const stats = storage.getStats('classic')
-    storage.updateStats('classic', { gamesPlayed: (stats.gamesPlayed || 0) + 1 })
-
     const matchedPairs = this.matchedIndices.length / 2
 
-    setTimeout(() => {
-      let content = '<div class="win-stats">'
-      content += '<div class="stat-row"><span>Result:</span><strong>Time\'s Up</strong></div>'
-      content += '<div class="stat-row"><span>Pairs Found:</span><strong>' + matchedPairs + '/' + this.pairs + '</strong></div>'
-      content += '<div class="stat-row"><span>Moves:</span><strong>' + this.moves + '</strong></div>'
-      content += '<div class="stat-row"><span>Time Played:</span><strong>' + formatTime(elapsed, true) + '</strong></div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + config.label + '</strong></div>'
-      content += '</div>'
+    // Single round: keep the original end-of-game flow exactly as it was.
+    if (this.totalRounds <= 1) {
+      const stats = storage.getStats('classic')
+      storage.updateStats('classic', { gamesPlayed: (stats.gamesPlayed || 0) + 1 })
 
-      new Modal({
-        title: 'Time\'s Up!',
-        content: content,
-        actions: [
-          { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
-          { label: 'Change Settings', handler: () => this.onChangeSettings() },
-          { label: 'Back to Menu', handler: () => this.onBack() }
-        ]
-      }).open()
-    }, 400)
+      setTimeout(() => {
+        let content = '<div class="win-stats">'
+        content += '<div class="stat-row"><span>Result:</span><strong>Time\'s Up</strong></div>'
+        content += '<div class="stat-row"><span>Pairs Found:</span><strong>' + matchedPairs + '/' + this.pairs + '</strong></div>'
+        content += '<div class="stat-row"><span>Moves:</span><strong>' + this.moves + '</strong></div>'
+        content += '<div class="stat-row"><span>Time Played:</span><strong>' + formatTime(elapsed, true) + '</strong></div>'
+        content += '<div class="stat-row"><span>Difficulty:</span><strong>' + config.label + '</strong></div>'
+        content += '</div>'
+
+        new Modal({
+          title: 'Time\'s Up!',
+          content: content,
+          actions: [
+            { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
+            { label: 'Change Settings', handler: () => this.onChangeSettings() },
+            { label: 'Back to Menu', handler: () => this.onBack() }
+          ]
+        }).open()
+      }, 400)
+      return
+    }
+
+    // Multi-round: the round's timer ran out, so this round is a loss.
+    this.advanceRound([
+      { label: 'Result', value: 'Time\'s Up' },
+      { label: 'Pairs Found', value: matchedPairs + '/' + this.pairs },
+      { label: 'Difficulty', value: config.label }
+    ], { won: false, time: elapsed })
+  }
+
+  // Record the round that just ended, then show the next-round or final summary.
+  advanceRound(rows, { won, time } = {}) {
+    this.roundResults.push({ round: this.currentRound, won: !!won, time: time || 0, moves: this.moves })
+    if (won && time !== undefined) this.recordRoundBest(time)
+
+    const isLastRound = this.currentRound >= this.totalRounds
+    setTimeout(() => {
+      if (!isLastRound) {
+        showRoundSummary({
+          round: this.currentRound,
+          totalRounds: this.totalRounds,
+          rows,
+          onNext: () => {
+            this.currentRound++
+            this.startRound()
+          }
+        })
+      } else {
+        this.showFinalSummary()
+      }
+    }, 500)
+  }
+
+  recordRoundBest(elapsed) {
+    const stats = storage.getStats('classic')
+    const diffKey = this.difficulty
+    const updates = {}
+
+    if (!stats.bestTime || !stats.bestTime[diffKey] || elapsed < stats.bestTime[diffKey]) {
+      updates.bestTime = Object.assign({}, stats.bestTime, { [diffKey]: elapsed })
+    }
+    if (!stats.bestMoves || !stats.bestMoves[diffKey] || this.moves < stats.bestMoves[diffKey]) {
+      updates.bestMoves = Object.assign({}, stats.bestMoves, { [diffKey]: this.moves })
+    }
+
+    if (Object.keys(updates).length) storage.updateStats('classic', updates)
+  }
+
+  showFinalSummary() {
+    const stats = storage.getStats('classic')
+    const roundsPlayed = this.roundResults.length
+    const roundsWon = this.roundResults.filter(r => r.won).length
+    const allWon = roundsPlayed === this.totalRounds && roundsWon === this.totalRounds
+    const totalMoves = this.roundResults.reduce((s, r) => s + (r.moves || 0), 0)
+    const totalTime = this.roundResults.reduce((s, r) => s + (r.time || 0), 0)
+
+    const updates = { gamesPlayed: (stats.gamesPlayed || 0) + 1 }
+    if (allWon) updates.totalWins = (stats.totalWins || 0) + 1
+    storage.updateStats('classic', updates)
+
+    const rows = [
+      { label: 'Rounds Won', value: roundsWon + '/' + roundsPlayed },
+      { label: 'Total Moves', value: totalMoves },
+      { label: 'Total Time', value: formatTime(totalTime, true) }
+    ]
+    this.roundResults.forEach(r => {
+      rows.push({
+        label: 'Round ' + r.round,
+        value: r.won ? formatTime(r.time, true) + ' · ' + r.moves + ' moves' : 'Time\'s Up · ' + r.moves + ' moves'
+      })
+    })
+    rows.push({ label: 'Difficulty', value: this.getConfig().label })
+
+    new Modal({
+      title: allWon ? 'All Rounds Complete!' : 'Game Over',
+      content: '<div class="win-stats">' + statRowsHtml(rows) + '</div>',
+      actions: [
+        { label: 'Play Again', className: 'primary', handler: () => this.newGame() },
+        { label: 'Change Settings', handler: () => this.onChangeSettings() },
+        { label: 'Back to Menu', handler: () => this.onBack() }
+      ]
+    }).open()
   }
 
   updateStats(elapsed) {

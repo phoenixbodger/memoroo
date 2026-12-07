@@ -10,13 +10,14 @@ A collection of **5 classic memory games** built with **vanilla JavaScript (ES m
 | 🎵 **Simon Says** | Repeat an ever-growing sequence of lights and sounds | Starting length & playback speed |
 | 🔍 **Where Is It?** | Memorize a grid, then locate the target card | Grid size & memorize time |
 | ⬜ **Memory Matrix** | Watch a pattern light up, then recreate it from memory | Grid size & pattern density |
-| 🔄 **What Changed?** | Spot the swap after a curtain drops | View time & number of changes |
+| 🔄 **What Changed?** | Spot the swap after a curtain drops | Preview time & number of changes |
 
 ## Features
 
 - **5 distinct games** with a shared header and game selector
-- **Per-game setup screen** to pick a **difficulty level** and an overall **timer**
-  (none / 1 minute / 5 minutes / custom) before you start
+- **Per-game setup screen** to pick a **difficulty level**, a **timer**
+  (none / 1 minute / 5 minutes / custom) and a number of **rounds**
+  (1 / 5 / 10 / custom) before you start
 - **Home button** in the header returns you to the game selector from any screen
 - **Light / Dark / System** theme toggle, persisted in `localStorage`
 - **Per-game statistics dashboard** (best times, scores, accuracy, win rate)
@@ -63,7 +64,7 @@ npm run preview
 
 Use the **game tabs** in the header to switch games, or the **Choose a Game** cards on
 the landing page. Selecting a game opens a **setup screen** where you choose a
-**difficulty level** and a **timer** before you start. Each game then shows an on-screen
+**difficulty level**, a **timer** and a number of **rounds** before you start. Each game then shows an on-screen
 **"How to play"** instruction and a **gear (Change Settings)** button to return to the
 setup screen. A **home button** in the header sends you back to the game selector from any
 screen.
@@ -80,10 +81,10 @@ running, so your browser's Back button works between them.
 | Easy | 4×4 | 8 |
 | Medium | 6×6 | 18 |
 | Hard | 8×8 | 32 |
-| Custom | 2×2 → 12×12 | (rows × columns) / 2 |
+| Custom | 2×2 → 10×10 | (rows × columns) / 2 |
 
-For **Custom**, enter the number of rows and columns (2–12 each). Rows × columns must be even
-(so every card has a pair) and may not exceed 160 cards (80 pairs). Invalid sizes show an
+For **Custom**, enter the number of rows and columns (2–10 each). Rows × columns must be even
+(so every card has a pair) and may not exceed 100 cards (50 pairs). Invalid sizes show an
 inline hint instead of starting a game.
 
 **Simon Says**
@@ -119,11 +120,18 @@ question then has its own find countdown.
 
 **What Changed?**
 
-| Difficulty | Grid | View time | Changes | Time limit |
-|------------|------|-----------|---------|------------|
-| Easy | 4×4 | 5.0 s | 1 | 30 s |
-| Medium | 4×4 | 4.0 s | 1 | 25 s |
-| Hard | 4×4 | 3.0 s | 2 | 20 s |
+Difficulty selects the grid size (with a **Custom** option to pick your own
+rows × columns, 2–10 each), and the **Number of changes** setting picks how many
+changes to spot (1 / 2 / 3 / custom 1–10). The grid is shown for the time chosen
+in the **Preview time** setting, and the "find the changes" phase then gets its
+own per-difficulty countdown.
+
+| Difficulty | Grid | Tiles | Find time |
+|------------|------|-------|-----------|
+| Easy | 5×2 | 10 | 30 s |
+| Medium | 5×3 | 15 | 25 s |
+| Hard | 5×5 | 25 | 20 s |
+| Custom | 2×2 → 10×10 | rows × columns | 30 s |
 
 ### Timer
 
@@ -137,17 +145,39 @@ challenge is the growing sequence rather than the clock):
 | 5 minutes | Counts down from 300 s |
 | Custom | Counts down from the number of minutes you enter (1–120) |
 
-When the timer reaches zero the game ends with a **"Time's Up!"** result. For **What
-Changed?** — which also has its own per-question find timer — the overall timer acts as a
-total cap on the whole game. **Simon Says** does not offer a timer.
+When the timer reaches zero the game ends with a **"Time's Up!"** result. **Simon Says** does
+not offer a timer.
 
-**Where Is It?** is different: its setup timer is the **Deck preview time** — how long the
-deck stays face-up before it is hidden and you have to find the target card. It is measured
-in **seconds** (2 s / 3 s / 5 s / 10 s / custom 1–60 s) rather than minutes, and the game
-itself is untimed (the on-screen clock counts up).
+**Where Is It?** and **What Changed?** are different: their setup timer is a **preview
+time** — how long the grid/deck stays visible before it is hidden (Where Is It?) or the
+curtain drops (What Changed?) — rather than a game-length cap. It is measured in
+**seconds** (Where Is It?: 2 s / 3 s / 5 s / 10 s / custom 1–60 s; What Changed?: 2 s / 5 s
+/ 10 s / custom 1–60 s), and the game itself is untimed (the on-screen clock counts up).
+What Changed? still applies a per-difficulty countdown while you hunt for the changes.
 
 Your chosen difficulty and timer are remembered per game (`settings.gameSetup`), so the
 setup screen is pre-filled the next time you open that game.
+
+### Rounds
+
+Every game's setup screen lets you pick how many **rounds** to play before the game ends:
+**1** (the default), **5**, **10**, or a **custom** number (1–100).
+
+A **round** is one full play-through of a game:
+
+| Game | One round = |
+|------|-------------|
+| Classic | Solve a complete board (all pairs matched) |
+| Simon Says | One attempt — until you miss a step (or the timer runs out) |
+| Where Is It? | One set of 10 find-the-card questions |
+| Memory Matrix | One attempt — until you click a wrong tile (or the timer runs out) |
+| What Changed? | Find every change on one board |
+
+When more than one round is selected, each round is followed by a **"Round X of N
+complete"** summary with a **Next Round** button, and a final combined summary
+(total score/wins, best round, and a per-round breakdown) once every round is done.
+With **1 round** the game behaves exactly as before. The setup screen's **timer** applies
+per round, and stats (`gamesPlayed`, best scores/times) are recorded once per game.
 
 ### Controls
 

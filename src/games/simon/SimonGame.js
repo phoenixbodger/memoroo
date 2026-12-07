@@ -5,6 +5,8 @@ import { formatTime, GameTimeControl, getTimerDurationMs } from '../../utils/tim
 import { audio } from '../../utils/audio.js'
 import { storage } from '../../utils/storage.js'
 import { Modal } from '../../shared/Modal.js'
+import { getRoundCount } from '../setupConfig.js'
+import { statRowsHtml, showRoundSummary } from '../roundsUI.js'
 import { DIFFICULTIES } from './constants.js'
 import { SimonBoard } from './SimonBoard.js'
 
@@ -17,6 +19,9 @@ export class SimonGame {
 
     this.settings = options.settings || { difficulty: 'easy', timer: { type: 'none', minutes: 0 } }
     this.difficulty = this.settings.difficulty
+    this.totalRounds = getRoundCount(this.settings.rounds)
+    this.currentRound = 1
+    this.roundResults = []
     this.sequence = []
     this.playerSequence = []
     this.level = 0
@@ -45,6 +50,9 @@ export class SimonGame {
     let html = ''
     html += '<header class="game-header">'
     html += '<div class="game-stats">'
+    if (this.totalRounds > 1) {
+      html += '<div class="stat-item"><span class="stat-value" id="round">1/' + this.totalRounds + '</span><span class="stat-label">Round</span></div>'
+    }
     html += '<div class="stat-item"><span class="stat-value" id="level">1</span><span class="stat-label">Level</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="score">0</span><span class="stat-label">Score</span></div>'
     html += '<div class="stat-item"><span class="stat-value" id="timer">00:00</span><span class="stat-label">' + (this.timer.isTimed() ? 'Time Left' : 'Time') + '</span></div>'
@@ -68,6 +76,7 @@ export class SimonGame {
       level: this.container.querySelector('#level'),
       score: this.container.querySelector('#score'),
       timer: this.container.querySelector('#timer'),
+      round: this.container.querySelector('#round'),
       settingsBtn: this.container.querySelector('#settings-btn'),
       restartBtn: this.container.querySelector('#restart-btn'),
       instructions: this.container.querySelector('#instructions'),
@@ -89,6 +98,12 @@ export class SimonGame {
   }
 
   newGame() {
+    this.currentRound = 1
+    this.roundResults = []
+    this.startRound()
+  }
+
+  startRound() {
     this.sequence = []
     this.playerSequence = []
     this.level = 0
@@ -100,6 +115,7 @@ export class SimonGame {
     this.currentSpeed = config.speed
 
     this.timedOut = false
+    if (this.elements.round) this.elements.round.textContent = this.currentRound + '/' + this.totalRounds
     this.elements.level.textContent = '1'
     this.elements.score.textContent = '0'
     this.elements.timer.textContent = this.timer.isTimed() ? formatTime(this.timer.limitMs) : '00:00'
@@ -196,33 +212,114 @@ export class SimonGame {
     this.timer.stop()
 
     audio.play('error')
-    this.updateStats()
 
     const config = DIFFICULTIES[this.difficulty]
+
+    // Single round: keep the original end-of-game flow exactly as it was.
+    if (this.totalRounds <= 1) {
+      this.updateStats()
+
+      const isNewHighScore = this.score > (storage.getStats('simon').bestScore || 0)
+      const isNewHighLevel = this.level > (storage.getStats('simon').highestLevel || 0)
+
+      setTimeout(() => {
+        let content = '<div class="win-stats">'
+        content += '<div class="stat-row"><span>Level Reached:</span><strong>' + this.level + '</strong>'
+        content += isNewHighLevel ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Score:</span><strong>' + this.score + '</strong>'
+        content += isNewHighScore ? '<span class="badge new-record">New Record!</span>' : ''
+        content += '</div>'
+        content += '<div class="stat-row"><span>Difficulty:</span><strong>' + config.label + '</strong></div>'
+        content += '</div>'
+
+        new Modal({
+          title: this.timedOut ? 'Time\'s Up!' : 'Game Over',
+          content: content,
+          actions: [
+            { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
+            { label: 'Change Settings', handler: () => this.onChangeSettings() },
+            { label: 'Back to Menu', handler: () => this.onBack() }
+          ]
+        }).open()
+      }, 500)
+      return
+    }
+
+    // Multi-round: record this attempt, then continue or finish.
     const isNewHighScore = this.score > (storage.getStats('simon').bestScore || 0)
     const isNewHighLevel = this.level > (storage.getStats('simon').highestLevel || 0)
 
-    setTimeout(() => {
-      let content = '<div class="win-stats">'
-      content += '<div class="stat-row"><span>Level Reached:</span><strong>' + this.level + '</strong>'
-      content += isNewHighLevel ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Score:</span><strong>' + this.score + '</strong>'
-      content += isNewHighScore ? '<span class="badge new-record">New Record!</span>' : ''
-      content += '</div>'
-      content += '<div class="stat-row"><span>Difficulty:</span><strong>' + config.label + '</strong></div>'
-      content += '</div>'
+    this.roundResults.push({ round: this.currentRound, level: this.level, score: this.score, timedOut: this.timedOut })
+    this.recordRoundBest()
 
-      new Modal({
-        title: this.timedOut ? 'Time\'s Up!' : 'Game Over',
-        content: content,
-        actions: [
-          { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
-          { label: 'Change Settings', handler: () => this.onChangeSettings() },
-          { label: 'Back to Menu', handler: () => this.onBack() }
-        ]
-      }).open()
+    const rows = [
+      { label: 'Level Reached', value: this.level, badge: isNewHighLevel ? 'New Record!' : '' },
+      { label: 'Score', value: this.score, badge: isNewHighScore ? 'New Record!' : '' },
+      { label: 'Difficulty', value: config.label }
+    ]
+
+    const isLastRound = this.currentRound >= this.totalRounds
+    setTimeout(() => {
+      if (!isLastRound) {
+        showRoundSummary({
+          round: this.currentRound,
+          totalRounds: this.totalRounds,
+          rows,
+          onNext: () => {
+            this.currentRound++
+            this.startRound()
+          }
+        })
+      } else {
+        this.showFinalSummary()
+      }
     }, 500)
+  }
+
+  recordRoundBest() {
+    const stats = storage.getStats('simon')
+    const updates = {}
+    if (this.level > (stats.highestLevel || 0)) updates.highestLevel = this.level
+    if (this.score > (stats.bestScore || 0)) updates.bestScore = this.score
+    if (Object.keys(updates).length) storage.updateStats('simon', updates)
+  }
+
+  showFinalSummary() {
+    const stats = storage.getStats('simon')
+    const roundsPlayed = this.roundResults.length
+    const totalRoundScore = this.roundResults.reduce((s, r) => s + (r.score || 0), 0)
+    const bestLevel = this.roundResults.reduce((m, r) => Math.max(m, r.level || 0), 0)
+    const bestScore = this.roundResults.reduce((m, r) => Math.max(m, r.score || 0), 0)
+
+    storage.updateStats('simon', {
+      gamesPlayed: (stats.gamesPlayed || 0) + 1,
+      totalScore: (stats.totalScore || 0) + totalRoundScore
+    })
+
+    const rows = [
+      { label: 'Rounds Played', value: roundsPlayed },
+      { label: 'Total Score', value: totalRoundScore },
+      { label: 'Best Level', value: bestLevel },
+      { label: 'Best Round Score', value: bestScore }
+    ]
+    this.roundResults.forEach(r => {
+      rows.push({
+        label: 'Round ' + r.round,
+        value: 'Level ' + r.level + ' · ' + r.score + ' pts' + (r.timedOut ? ' · Time\'s Up' : '')
+      })
+    })
+    rows.push({ label: 'Difficulty', value: DIFFICULTIES[this.difficulty].label })
+
+    new Modal({
+      title: 'All Rounds Complete!',
+      content: '<div class="win-stats">' + statRowsHtml(rows) + '</div>',
+      actions: [
+        { label: 'Try Again', className: 'primary', handler: () => this.newGame() },
+        { label: 'Change Settings', handler: () => this.onChangeSettings() },
+        { label: 'Back to Menu', handler: () => this.onBack() }
+      ]
+    }).open()
   }
 
   handleTimeUp() {
