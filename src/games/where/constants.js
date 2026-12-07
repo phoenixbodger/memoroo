@@ -44,10 +44,17 @@ export function getDeckTimeMs(timer) {
   return option ? option.seconds * 1000 : 0
 }
 
+// The pool of card faces. Cards must all be DISTINCT (see WhereGame.newGame):
+// a duplicated value would make the target ambiguous because two tiles would
+// match the prompt. The pool is therefore sized to cover the largest deck the
+// game allows (MAX_DIMENSION × MAX_DIMENSION = 100 cards) and must contain no
+// duplicate entries.
 export const EMOJI_SETS = [
   '🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🫐','🍈','🍒','🍑','🥭','🍍','🥥','🥝',
   '🍅','🍆','🥑','🥦','🥬','🥒','🌶️','🫑','🌽','🥕','🫒','🧄','🧅','🥔','🍠','🥐',
   '🥯','🍞','🥖','🥨','🧀','🥚','🍳','🧈','🥞','🧇','🥓','🥩','🍗','🍖','🦴','🌭',
-  '🍔','🍟','🍕','🫓','🥪','🥙','🧆','🌮','🌯','🫔','🥗','🍿','🧈','🧂','🥫','🍱',
-  '🍘','🍙','🍚','🍛','🍜','🍝','🍠','🍢','🍣','🍤','🍥','🥮','🍡','🥟','🥠','🥡'
+  '🍔','🍟','🍕','🫓','🥪','🥙','🧆','🌮','🌯','🫔','🥗','🍿','🫕','🧂','🥫','🍱',
+  '🍘','🍙','🍚','🍛','🍜','🍝','🍲','🍢','🍣','🍤','🍥','🥮','🍡','🥟','🥠','🥡',
+  '🧃','🥤','🧋','🍵','☕','🍶','🍾','🍷','🍸','🍹','🍺','🍻','🥂','🥃','🍯','🧉',
+  '🍫','🍬','🍭','🍮','🍰','🎂','🧁','🥧','🍦','🍨','🍧','🍩','🍪','🌰','🥜','🧊'
 ]

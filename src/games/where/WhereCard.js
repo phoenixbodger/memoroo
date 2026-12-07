@@ -24,14 +24,17 @@ export class WhereCard {
     
     this.updateContent()
     
+    // Any face-down card can be picked during the query phase; the game itself
+    // checks whether the clicked index is the target (see WhereGame). Gating on
+    // a per-card "isTarget" flag here would make every click a no-op.
     this.element.addEventListener('click', () => {
-      if (!this.disabled && this.isTarget) {
+      if (!this.disabled) {
         this.onClick(this.index)
       }
     })
     
     this.element.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && !this.disabled && this.isTarget) {
+      if ((e.key === 'Enter' || e.key === ' ') && !this.disabled) {
         e.preventDefault()
         this.onClick(this.index)
       }
